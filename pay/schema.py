@@ -44,6 +44,34 @@ CREATE TABLE IF NOT EXISTS pay.task_money (
     dismissed BOOLEAN NOT NULL DEFAULT FALSE,
     checked_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- The user's own UPI ID and the name shown on their pay-me links.
+CREATE TABLE IF NOT EXISTS pay.profile (
+    user_id INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+    vpa TEXT NOT NULL,
+    name TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Pay-me links: "Amit asked you for 500 for the tickets" at /p/<token>.
+-- The page only opens the payer's UPI app; money never passes through here.
+CREATE TABLE IF NOT EXISTS pay.requests (
+    id SERIAL PRIMARY KEY,
+    token TEXT NOT NULL UNIQUE,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    vpa TEXT NOT NULL,
+    name TEXT NOT NULL,
+    amount NUMERIC(12,2) NOT NULL,
+    note TEXT,
+    to_name TEXT,
+    status TEXT NOT NULL DEFAULT 'open',   -- open | received | cancelled
+    opens INTEGER NOT NULL DEFAULT 0,
+    first_opened_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    closed_at TIMESTAMPTZ,
+    expires_at TIMESTAMPTZ NOT NULL DEFAULT now() + INTERVAL '30 days'
+);
+CREATE INDEX IF NOT EXISTS requests_user ON pay.requests (user_id, created_at DESC);
 """
 
 _lock = threading.Lock()

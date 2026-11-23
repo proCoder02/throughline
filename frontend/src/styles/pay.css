@@ -37,3 +37,24 @@
   .pay-actions { width: 100%; }
   .pay-amount { margin-left: auto; }
 }
+
+/* "Get paid" (components/PayAskCard.jsx) */
+.pay-head-btn { margin-left: auto; }
+.pay-form { display: grid; gap: 12px; margin-top: 6px; }
+.pay-form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.pay-form label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: var(--wa-text-soft); }
+.pay-form input {
+  height: 40px; padding: 0 12px; border-radius: 10px; font: inherit; font-size: 15px; min-width: 0;
+  background: var(--wa-panel); color: var(--wa-text); border: 1px solid var(--wa-border);
+}
+.pay-form input:focus { outline: 2px solid var(--wa-accent); outline-offset: 1px; }
+.pay-error { color: var(--wa-danger, #B4232A); font-size: 14px; margin: 0; }
+.pay-made { display: grid; gap: 8px; margin-top: 6px; }
+.pay-share-text { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--wa-hover); font-size: 14px; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .pay-head-btn { margin-left: 0; width: 100%; } }
+.pay-btn.danger { background: var(--wa-danger); color: #fff; border-color: transparent; }
+.pay-confirm { width: 100%; }
+@media (max-width: 640px) {
+  .pay-btn, .pay-form input { height: 44px; }
+  .pay-link { padding: 10px 4px; }
+}

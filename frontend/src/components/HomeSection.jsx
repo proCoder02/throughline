@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiJson, post } from '../api.js';
 import PayOwedCard from './PayOwedCard.jsx';
+import PayAskCard from './PayAskCard.jsx';
 import {
   SunIcon, BoltIcon, ChevronRightIcon, BellIcon, SparkleIcon, PlusIcon,
   ChatIcon, MicIcon, TaskIcon, FriendIcon, AttachIcon, ProfileIcon, SendIcon,
@@ -128,6 +129,7 @@ export default function HomeSection({ username, onOpenConversation, onOpenGlobal
       </div>
 
       <PayOwedCard compact />
+      <PayAskCard compact />
 
       <WeeklyInsightCard insights={weeklyInsights} />
 

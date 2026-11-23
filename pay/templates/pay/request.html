@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+{% if r and r.status == 'open' %}
+<title>{{ r.name }} asked you for {{ r.amount_text }} · Throughline</title>
+<meta property="og:title" content="{{ r.name }} asked you for {{ r.amount_text }}">
+<meta property="og:description" content="{% if r.note %}For {{ r.note }}. {% endif %}Tap to pay with your UPI app.">
+{% else %}
+<title>Payment request · Throughline</title>
+<meta property="og:title" content="Payment request">
+<meta property="og:description" content="This request is no longer open.">
+{% endif %}
+<meta property="og:site_name" content="Throughline">
+<link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  /* Same brand tokens as legal/templates/legal/base.html (the homepage's --lp-*). */
+  :root {
+    --bg: #FBF8F3; --bg2: #F3EDE4; --panel: #FFFFFF; --text: #1B1D24; --soft: #545B66; --faint: #6B7280;
+    --border: #E6DED2; --accent: #A85F24; --accent-ink: #8E4E1B; --accent-soft: #F6E7D8; --amber: #E8A86B;
+    --ok: #13795B; --ok-soft: #E3F4EC;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased;
+    font: 16px/1.6 "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  .top { display: flex; align-items: center; justify-content: center; padding: 22px 16px 0; }
+  .logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; color: var(--text); text-decoration: none; }
+  main { max-width: 460px; margin: 0 auto; padding: 24px max(16px, env(safe-area-inset-right)) 40px max(16px, env(safe-area-inset-left)); }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 22px; padding: 28px 24px;
+    box-shadow: 0 10px 30px rgba(27, 29, 36, 0.06); }
+  .eyebrow { font-size: 12px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); margin: 0 0 8px; }
+  h1 { font-size: 22px; line-height: 1.3; font-weight: 800; margin: 0; }
+  .amount { font-size: 48px; font-weight: 800; letter-spacing: -0.02em; margin: 14px 0 2px; font-variant-numeric: tabular-nums; }
+  .for { color: var(--soft); font-size: 17px; margin: 0; overflow-wrap: anywhere; }
+  .to { margin: 22px 0 0; padding: 14px 16px; border-radius: 14px; background: var(--bg2); display: flex; align-items: center; gap: 12px; }
+  .to div { flex: 1; min-width: 0; }
+  .to small { display: block; color: var(--faint); font-size: 12.5px; font-weight: 600; }
+  .to b { display: block; font-size: 15px; overflow-wrap: anywhere; }
+  .copy { flex: none; border: 1px solid var(--border); background: var(--panel); color: var(--text); font: inherit; font-size: 14px; font-weight: 700;
+    border-radius: 10px; height: 36px; padding: 0 12px; cursor: pointer; }
+  .actions { display: grid; gap: 10px; margin-top: 22px; }
+  .btn { display: flex; align-items: center; justify-content: center; height: 52px; border-radius: 14px; font-weight: 800; font-size: 16px;
+    text-decoration: none; border: 1px solid var(--border); color: var(--text); background: var(--panel); }
+  .btn.primary { background: var(--accent); border-color: transparent; color: #fff; }
+  .btn.primary:active { background: var(--accent-ink); }
+  .apps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .apps .btn { height: 46px; font-size: 14px; font-weight: 700; }
+  .hint { color: var(--soft); font-size: 14px; margin: 12px 0 0; }
+  .safe { margin: 20px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); color: var(--accent-ink); font-size: 13.5px; line-height: 1.5; }
+  .mine { margin: 0 0 16px; padding: 10px 14px; border-radius: 12px; background: var(--ok-soft); color: var(--ok); font-size: 14px; font-weight: 600; }
+  .closed p { color: var(--soft); margin: 10px 0 0; }
+  .foot { text-align: center; color: var(--faint); font-size: 13.5px; margin: 22px 0 0; }
+  .foot a { color: var(--accent-ink); font-weight: 700; }
+  :focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; }
+</style>
+</head>
+<body>
+<div class="top"><a class="logo" href="/" aria-label="Throughline home"><svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#A85F24"/><path d="M6 21c5 0 6-9 11-9s5 6 9 6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><circle cx="6" cy="21" r="2.4" fill="#fff"/><circle cx="26" cy="18" r="2.4" fill="#fff"/></svg><span>Throughline</span></a></div>
+<main>
+{% if not r %}
+  <div class="card closed">
+    <p class="eyebrow">Payment request</p>
+    <h1>This link doesn't work</h1>
+    <p>Check that the whole link was copied, or ask the person who sent it for a new one.</p>
+  </div>
+{% elif r.status != 'open' %}
+  <div class="card closed">
+    <p class="eyebrow">Payment request</p>
+    <h1>{% if r.status == 'received' %}{{ r.name }} has marked this as paid{% elif r.status == 'expired' %}This request has expired{% else %}{{ r.name }} closed this request{% endif %}</h1>
+    <p>There's nothing to pay here. If you still owe {{ r.name }}, ask them for a new link.</p>
+  </div>
+{% else %}
+  <div class="card">
+    {% if r.mine %}<p class="mine">This is your request. Send this link; it opens the other person's UPI app with the amount filled in.</p>{% endif %}
+    <p class="eyebrow">Payment request</p>
+    <h1>{% if r.to_name %}Hi {{ r.to_name }}, {% endif %}{{ r.name }} asked you for</h1>
+    <p class="amount">{{ r.amount_text }}</p>
+    {% if r.note %}<p class="for">For {{ r.note }}</p>{% endif %}
+
+    <div class="to">
+      <div><small>Pays to UPI ID</small><b id="vpa">{{ r.vpa }}</b></div>
+      <button class="copy" type="button" data-copy="{{ r.vpa }}">Copy</button>
+    </div>
+
+    <div class="actions">
+      {% if platform == 'android' %}
+        <a class="btn primary" href="{{ r.upi_link }}">Pay {{ r.amount_text }}</a>
+        <div class="apps">{% for a in r.apps %}<a class="btn" href="{{ a.href }}">{{ a.name }}</a>{% endfor %}</div>
+        <p class="hint">"Pay" lets you choose any UPI app on your phone.</p>
+      {% elif platform == 'ios' %}
+        <a class="btn primary" href="{{ r.apps[0].href }}">Pay {{ r.amount_text }} with {{ r.apps[0].name }}</a>
+        <div class="apps">{% for a in r.apps[1:] %}<a class="btn" href="{{ a.href }}">{{ a.name }}</a>{% endfor %}<button class="btn" type="button" data-copy="{{ r.vpa }}">Copy ID</button></div>
+        <p class="hint">Use another UPI app? Copy the UPI ID and pay {{ r.amount_text }} there.</p>
+      {% else %}
+        <p class="hint">Open this link on your phone to pay with a UPI app, or pay {{ r.amount_text }} to the UPI ID above from any UPI app.</p>
+        <button class="btn primary" type="button" data-copy="{{ page_url }}">Copy this link</button>
+      {% endif %}
+    </div>
+
+    <p class="safe">Before you enter your PIN, check the name your UPI app shows for this UPI ID. Throughline doesn't check who sent this link, and the money goes straight from your bank to theirs.</p>
+  </div>
+{% endif %}
+  <p class="foot">Sent with Throughline, which remembers what people promise in conversations. <a href="/">See how it works</a></p>
+</main>
+<script>
+  document.querySelectorAll('[data-copy]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var v = b.getAttribute('data-copy'), label = b.textContent;
+      function done(ok) { b.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(function () { b.textContent = label; }, 1600); }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(v).then(function () { done(true); }, function () { done(false); });
+      } else {
+        var t = document.createElement('textarea'); t.value = v; document.body.appendChild(t); t.select();
+        try { done(document.execCommand('copy')); } catch (e) { done(false); } document.body.removeChild(t);
+      }
+    });
+  });
+</script>
+</body>
+</html>

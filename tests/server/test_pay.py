@@ -120,5 +120,62 @@ check("dismiss hides it", me.post(f"/pay/owed/{t_rent}/dismiss").status_code == 
 check("dismissed task itself untouched", q("SELECT status FROM tasks WHERE id = %s", (t_rent,))[0]["status"] == "open")
 check("can't dismiss another user's", other.post(f"/pay/owed/{t_ravi2}/dismiss").status_code == 404)
 
+# --- pay-me links
+anon = app.app.test_client()
+p = me.get("/pay/me").get_json()
+check("no UPI ID yet, name defaults to username", p["vpa"] is None and p["name"] == f"payer{tag}", p)
+r = me.post("/pay/requests", json={"amount": 500})
+check("asking needs your UPI ID first", r.status_code == 400 and r.get_json()["code"] == "no_vpa", r.get_json())
+check("bad own UPI ID refused", me.put("/pay/me", json={"vpa": "amit", "name": "Amit"}).status_code == 400)
+check("name required", me.put("/pay/me", json={"vpa": f"amit{tag}@okaxis", "name": " "}).status_code == 400)
+MYVPA = f"amit{tag}@okaxis"
+check("own UPI ID saved", me.put("/pay/me", json={"vpa": MYVPA, "name": "Amit P"}).get_json()["vpa"] == MYVPA)
+check("bad amount refused", me.post("/pay/requests", json={"amount": 0}).status_code == 400
+      and me.post("/pay/requests", json={"amount": True}).status_code == 400)
+r = me.post("/pay/requests", json={"amount": 1250.5, "note": "movie tickets", "to_name": "Ravi"})
+req = r.get_json()
+check("request created", r.status_code == 201 and req["status"] == "open" and "/p/" in req["url"], req)
+check("share text has name, amount, link", req["share_text"].startswith("Hi Ravi, please pay ₹1,250.50 for movie tickets") and req["url"] in req["share_text"], req)
+token = req["url"].rsplit("/", 1)[1]
+check("token is long and random", len(token) >= 12)
+check("needs login to create", anon.post("/pay/requests", json={"amount": 5}).status_code == 401)
+
+PHONE = {"User-Agent": "Mozilla/5.0 (Linux; Android 14) Mobile"}
+r = anon.get(f"/p/{token}", headers=PHONE); html = r.get_data(as_text=True)
+check("public page opens without login", r.status_code == 200 and "Amit P" in html and "₹1,250.50" in html, r.status_code)
+check("page has the UPI link with amount and note",
+      f"upi://pay?pa={MYVPA}&amp;pn=Amit%20P&amp;am=1250.50&amp;cu=INR&amp;tn=movie%20tickets" in html, html[:300])
+check("page lists UPI apps", "tez://upi/pay?" in html and "phonepe://pay?" in html and "paytmmp://pay?" in html)
+check("page isn't indexed or cached", r.headers.get("X-Robots-Tag", "").startswith("noindex") and r.headers.get("Cache-Control") == "no-store")
+check("iPhone gets app buttons, no upi:// chooser",
+      "tez://upi/pay?" in (h := anon.get(f"/p/{token}", headers={"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)"}).get_data(as_text=True))
+      and 'href="upi://' not in h)
+anon.get(f"/p/{token}", headers={"User-Agent": "WhatsApp/2.23"})
+me.get(f"/p/{token}", headers=PHONE)
+lst = me.get("/pay/requests").get_json()["requests"]
+mine_req = next(x for x in lst if x["id"] == req["id"])
+check("opens counted for payers only (not previews, not me)", mine_req["opens"] == 2 and mine_req["first_opened_at"], mine_req)
+check("owner sees 'this is your request'", "This is your request" in me.get(f"/p/{token}").get_data(as_text=True))
+check("escapes what people type", "<script>alert" not in anon.get(
+    "/p/" + me.post("/pay/requests", json={"amount": 5, "note": "<script>alert(1)</script>"}).get_json()["url"].rsplit("/", 1)[1]).get_data(as_text=True))
+check("unknown link is a 404 page", anon.get("/p/doesnotexist123").status_code == 404)
+check("odd token refused", anon.get("/p/'x'--").status_code == 404)
+
+check("others can't close my request", other.post(f"/pay/requests/{req['id']}/received").status_code == 404)
+check("others don't see my requests", all(x["id"] != req["id"] for x in other.get("/pay/requests").get_json()["requests"]))
+check("mark received", me.post(f"/pay/requests/{req['id']}/received").status_code == 200)
+html = anon.get(f"/p/{token}", headers=PHONE).get_data(as_text=True)
+check("closed page hides UPI ID and link", "marked this as paid" in html and MYVPA not in html and "upi://" not in html)
+check("closing twice is fine", me.post(f"/pay/requests/{req['id']}/cancel").status_code == 200
+      and next(x for x in me.get("/pay/requests").get_json()["requests"] if x["id"] == req["id"])["status"] == "received")
+q("UPDATE pay.requests SET expires_at = now() - interval '1 minute' WHERE user_id = %s AND status = 'open'", (uid,))
+check("expired links show as expired", all(x["status"] != "open" for x in me.get("/pay/requests").get_json()["requests"]))
+q("UPDATE pay.requests SET created_at = now() WHERE user_id = %s", (uid,))
+for _ in range(30):
+    me.post("/pay/requests", json={"amount": 1})
+check("daily limit on new links", me.post("/pay/requests", json={"amount": 1}).status_code == 429)
+from pay.requests import inr
+check("Indian amount format", inr(150000) == "₹1,50,000" and inr(99.5) == "₹99.50" and inr(500) == "₹500")
+
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)

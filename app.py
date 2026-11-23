@@ -9273,7 +9273,7 @@ try:
     from pay import create_pay_blueprint
     app.register_blueprint(create_pay_blueprint(
         get_db=get_db, dict_cursor=dict_cursor, login_required=login_required, current_user_id=current_user_id,
-        call_llm=call_llm, normalize_payment_method=_normalize_payment_method,
+        call_llm=call_llm, normalize_payment_method=_normalize_payment_method, public_base_url=_public_base_url,
     ))
     print("[pay] enabled")
 except Exception as e:

@@ -10,6 +10,14 @@ Throughline never touches funds or bank details. This module remembers:
   GET  /pay/recent                   people and shops you pay, most recent first
   POST /pay/record                   a payment the user confirmed went through
 
+Pay-me links (pay/requests.py):
+  GET/PUT /pay/me                    your own UPI ID + the name on your links
+  POST /pay/requests                 {amount, note?, to_name?} -> link + share text
+  GET  /pay/requests                 your links: open first, with how often opened
+  POST /pay/requests/<id>/received   you got the money
+  POST /pay/requests/<id>/cancel     withdraw it (the page then says it's closed)
+  GET  /p/<token>                    public page, no login: opens the payer's UPI app
+
 /pay/record writes the same transactions row POST /transactions always did
 (so spending views and Ask are unchanged), plus a pay.payments row keyed by
 UPI ID, and closes the promise it paid (task -> done) when there is one.
@@ -20,17 +28,22 @@ from __future__ import annotations
 
 import re
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, make_response, render_template, request
 
-from . import owed, payees, schema
+from . import owed, payees, requests as pay_requests, schema
 
 VPA = re.compile(r"^[A-Za-z0-9._-]{2,256}@[A-Za-z][A-Za-z0-9.-]{1,64}$")
 MAX_AMOUNT = 1_000_000  # well above any UPI limit; only guards against typos
 
 
 def create_pay_blueprint(*, get_db, dict_cursor, login_required, current_user_id, call_llm=None,
-                         normalize_payment_method=None):
-    bp = Blueprint("pay", __name__)
+                         normalize_payment_method=None, public_base_url=None):
+    """public_base_url: callable giving the site's public origin for links
+    (PUBLIC_BASE_URL); defaults to the request's own host."""
+    bp = Blueprint("pay", __name__, template_folder="templates")
+
+    def _base():
+        return (public_base_url() if public_base_url else request.host_url).rstrip("/")
 
     def _cur():
         db = get_db()
@@ -139,5 +152,84 @@ def create_pay_blueprint(*, get_db, dict_cursor, login_required, current_user_id
         pid = cur.fetchone()["id"]
         db.commit()
         return jsonify({"id": pid, "transaction_id": txn_id, "duplicate": False, "closed_task": closed})
+
+    # --- pay-me links
+
+    @bp.route("/pay/me", methods=["GET"])
+    @login_required
+    def get_me():
+        _, cur = _cur()
+        return jsonify(pay_requests.get_profile(cur, current_user_id()))
+
+    @bp.route("/pay/me", methods=["PUT"])
+    @login_required
+    def put_me():
+        data = request.get_json(silent=True) or {}
+        vpa = (data.get("vpa") or "").strip()
+        name = " ".join((data.get("name") or "").split())[:60]
+        if not VPA.match(vpa):
+            return jsonify({"error": "That doesn't look like a UPI ID. It's usually name@bank, like amit@okaxis."}), 400
+        if len(name) < 2:
+            return jsonify({"error": "Add the name people know you by."}), 400
+        db, cur = _cur()
+        pay_requests.set_profile(cur, current_user_id(), vpa, name)
+        db.commit()
+        return jsonify(pay_requests.get_profile(cur, current_user_id()))
+
+    @bp.route("/pay/requests", methods=["GET"])
+    @login_required
+    def get_requests():
+        _, cur = _cur()
+        return jsonify({"requests": pay_requests.list_for(cur, current_user_id(), _base())})
+
+    @bp.route("/pay/requests", methods=["POST"])
+    @login_required
+    def create_request():
+        data = request.get_json(silent=True) or {}
+        amount = data.get("amount")
+        if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not 0 < amount <= MAX_AMOUNT:
+            return jsonify({"error": "Enter an amount above zero."}), 400
+        note = " ".join((data.get("note") or "").split())[:80] or None
+        to_name = " ".join((data.get("to_name") or "").split())[:60] or None
+        user_id = current_user_id()
+        db, cur = _cur()
+        profile = pay_requests.get_profile(cur, user_id)
+        if not profile["vpa"]:
+            return jsonify({"error": "Add your UPI ID first, so the money reaches you.", "code": "no_vpa"}), 400
+        if pay_requests.created_today(cur, user_id) >= pay_requests.MAX_PER_DAY:
+            return jsonify({"error": "That's a lot of requests for one day. Try again tomorrow."}), 429
+        out = pay_requests.create(cur, user_id, profile, round(float(amount), 2), note, to_name, _base())
+        db.commit()
+        return jsonify(out), 201
+
+    def _close(req_id, status):
+        db, cur = _cur()
+        ok = pay_requests.close(cur, current_user_id(), req_id, status)
+        db.commit()
+        return (jsonify({"ok": True}), 200) if ok else (jsonify({"error": "Not found"}), 404)
+
+    @bp.route("/pay/requests/<int:req_id>/received", methods=["POST"])
+    @login_required
+    def request_received(req_id):
+        return _close(req_id, "received")
+
+    @bp.route("/pay/requests/<int:req_id>/cancel", methods=["POST"])
+    @login_required
+    def request_cancel(req_id):
+        return _close(req_id, "cancelled")
+
+    @bp.route("/p/<token>", methods=["GET"])
+    def pay_page(token):
+        db, cur = _cur()
+        ua = request.headers.get("User-Agent", "")
+        r = pay_requests.for_page(cur, token, current_user_id(), ua)
+        db.commit()
+        platform = "ios" if re.search(r"iPhone|iPad|iPod", ua) else "android" if "Android" in ua else "desktop"
+        resp = make_response(render_template("pay/request.html", r=r, platform=platform, page_url=request.url),
+                             200 if r else 404)
+        resp.headers["X-Robots-Tag"] = "noindex, nofollow"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
 
     return bp
