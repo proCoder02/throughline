@@ -18,6 +18,11 @@ Pay-me links (pay/requests.py):
   POST /pay/requests/<id>/cancel     withdraw it (the page then says it's closed)
   GET  /p/<token>                    public page, no login: opens the payer's UPI app
 
+Payment threads (pay/threads.py), one per person or shop paid, from Pay
+payments and from receipts of other UPI apps alike:
+  GET  /pay/threads                  due/overdue first; rhythm, usual amount, top insight
+  GET  /pay/thread?key=              one thread: insights, 6-month totals, payments
+
 /pay/record writes the same transactions row POST /transactions always did
 (so spending views and Ask are unchanged), plus a pay.payments row keyed by
 UPI ID, and closes the promise it paid (task -> done) when there is one.
@@ -30,7 +35,7 @@ import re
 
 from flask import Blueprint, jsonify, make_response, render_template, request
 
-from . import owed, payees, requests as pay_requests, schema
+from . import owed, payees, requests as pay_requests, schema, threads
 
 VPA = re.compile(r"^[A-Za-z0-9._-]{2,256}@[A-Za-z][A-Za-z0-9.-]{1,64}$")
 MAX_AMOUNT = 1_000_000  # well above any UPI limit; only guards against typos
@@ -217,6 +222,24 @@ def create_pay_blueprint(*, get_db, dict_cursor, login_required, current_user_id
     @login_required
     def request_cancel(req_id):
         return _close(req_id, "cancelled")
+
+    # --- payment threads (pay/threads.py)
+
+    @bp.route("/pay/threads", methods=["GET"])
+    @login_required
+    def get_threads():
+        _, cur = _cur()
+        return jsonify(threads.list_threads(cur, current_user_id()))
+
+    @bp.route("/pay/thread", methods=["GET"])
+    @login_required
+    def get_thread():
+        key = (request.args.get("key") or "").strip()
+        if not re.fullmatch(r"(vpa|name):.{1,300}", key):
+            return jsonify({"error": "Unknown payment thread"}), 400
+        _, cur = _cur()
+        t = threads.get_thread(cur, current_user_id(), key)
+        return (jsonify(t), 200) if t else (jsonify({"error": "Not found"}), 404)
 
     @bp.route("/p/<token>", methods=["GET"])
     def pay_page(token):
