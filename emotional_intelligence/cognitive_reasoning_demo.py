@@ -17,7 +17,6 @@ import os
 
 import psycopg2
 import psycopg2.extras
-import requests
 from dotenv import load_dotenv
 
 from ei_adapter import NOT_EXPIRED, _count_table, _search_table
@@ -45,29 +44,11 @@ if not DB_URL:
     raise SystemExit("DATABASE_URL is required")
 
 
-def _ollama_post(payload: dict) -> dict:
-    api_key = os.getenv("OLLAMA_API_KEY") or os.getenv("olama_api_key")
-    if not api_key:
-        raise RuntimeError("Missing Ollama API key")
-    response = requests.post(
-        "https://ollama.com/api/chat",
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-        json=payload,
-        timeout=180,
-    )
-    response.raise_for_status()
-    return response.json()
-
-
 def call_llm(messages: list[dict]) -> str:
-    """Through the llm/ package (Ollama, OpenRouter, Groq -- the next one answers if
-    one fails), like app.py -- so this keeps working when Ollama is out of credit."""
-    try:
-        import llm
-        return llm.chat(messages, ollama_post=_ollama_post).get("content", "")
-    except ImportError:
-        return _ollama_post({"model": os.getenv("OLLAMA_MODEL", "gpt-oss:120b"), "messages": messages,
-                             "stream": False}).get("message", {}).get("content", "")
+    """Through the llm/ package, like app.py: provider and model come from
+    llm/config.py (job "chat")."""
+    import llm
+    return llm.text(messages)
 
 
 def fetch_subject_persona(cur, subject_name: str, question: str | None = None) -> dict:

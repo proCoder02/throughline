@@ -19,7 +19,8 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv(os.path.join(ROOT, ".env"))
 os.environ["CORPORATE_COLLECT_DIR"] = os.path.join(ROOT, "ml", "data", "raw")
-from corporate import ai, llm  # noqa: E402
+from corporate import ai  # noqa: E402
+import llm  # noqa: E402  -- providers/models: llm/config.py (job "chat")
 
 TEAMS = ["Backend", "Database", "Mobile app", "Sales", "Finance", "Marketing", "Customer support", "DevOps", "Product", "Design"]
 TOPICS = ["a database migration", "a pricing change", "a customer escalation", "the Q3 roadmap", "a security audit",
@@ -32,7 +33,7 @@ STYLES = ["plain English", "Indian English with some Hinglish", "short and infor
 def teacher(messages, retries=6):
     for i in range(retries):
         try:
-            return llm.groq_chat(messages, model=os.getenv("TEACHER_MODEL", "openai/gpt-oss-120b"), timeout=120)
+            return llm.text(messages, temperature=0.2, timeout=240)
         except Exception as e:  # noqa: BLE001 -- free tier: wait out rate limits
             if "429" in str(e) and i < retries - 1:
                 time.sleep(20 * (i + 1))

@@ -12,8 +12,8 @@ logged (status='error') and skipped, never crashes the batch -- matches
 COGNITIVE_EXTRACTION_PIPELINE_PLAN.md's Phase 0 decision 4.
 
 Self-contained: does not import app.py (per standing instruction -- no
-backend changes for this work). Uses the same Ollama Cloud endpoint/env var
-convention as app.py's call_llm(), independently.
+backend changes for this work). Model calls go through the llm/ package
+(llm/config.py), the same as app.py's call_llm().
 
 Usage:
     python extraction_pipeline.py --limit 1                 # process 1 unprocessed episode (testing)
@@ -30,7 +30,6 @@ import time
 
 import psycopg2
 import psycopg2.extras
-import requests
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -71,68 +70,13 @@ PROMPT_VERSION = 1
 MAX_TURNS_PER_EPISODE = int(os.getenv("EI_MAX_TURNS_PER_EPISODE", "400"))
 
 
-def _ollama_api_keys() -> list[str]:
-    """Every configured Ollama Cloud key, primary first -- same fallback
-    reasoning as app.py's own _ollama_api_keys: olama_api_key_2 is a
-    fallback for quota/rate-limit exhaustion, not a second account to
-    load-balance across. Reimplemented standalone here (not imported) per
-    this file's own no-backend-changes convention, same as call_llm below
-    already was before this fix -- every sibling script that hit the
-    primary key's rate limit (confirmed live: trigger_chat_feedback_
-    extraction silently produced nothing during a live /chat/global
-    request while OLLAMA_API_KEY was rate-limited) now gets the same
-    fallback, since they all import call_llm from here rather than each
-    having their own copy."""
-    keys = [
-        os.getenv("OLLAMA_API_KEY") or os.getenv("olama_api_key"),
-        os.getenv("OLLAMA_API_KEY_2") or os.getenv("olama_api_key_2"),
-    ]
-    return [k for k in keys if k]
-
-
 def call_llm(messages: list[dict]) -> tuple[str, dict]:
-    """Returns (content, raw_response) so the caller can pull timing/token
-    metadata for analysis_runs provenance. Goes through the llm/ package (repo
-    root) like app.py's call_llm -- OpenRouter first when configured, Ollama
-    Cloud as fallback -- so every EI script keeps working when one provider
-    is out of credit. Token counts are only present for Ollama answers."""
-    try:
-        import llm
-    except ImportError:
-        llm = None
-    if llm is not None:
-        msg = llm.chat(messages, ollama_post=_ollama_post)
-        return msg.get("content", ""), {"message": msg}
-    result = _ollama_post({"model": os.getenv("OLLAMA_MODEL", "gpt-oss:120b"), "messages": messages, "stream": False})
-    return result.get("message", {}).get("content", ""), result
-
-
-def _ollama_post(payload: dict) -> dict:
-    """Ollama Cloud, trying each configured key in turn on 429/timeouts."""
-    keys = _ollama_api_keys()
-    if not keys:
-        raise RuntimeError("Missing Ollama API key (OLLAMA_API_KEY / olama_api_key)")
-    last_error = None
-    for i, api_key in enumerate(keys):
-        is_last_key = i == len(keys) - 1
-        try:
-            response = requests.post(
-                "https://ollama.com/api/chat",
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-                json=payload,
-                timeout=180,
-            )
-        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
-            if not is_last_key:
-                last_error = e
-                continue
-            raise
-        if response.status_code == 429 and not is_last_key:
-            last_error = requests.HTTPError(response=response)
-            continue
-        response.raise_for_status()
-        return response.json()
-    raise last_error
+    """Returns (content, raw) -- raw is {"message": ...} for analysis_runs
+    provenance. Goes through the llm/ package like app.py's call_llm, so the
+    provider and model are whatever llm/config.py says for job "chat"."""
+    import llm
+    msg = llm.chat(messages)
+    return msg.get("content", ""), {"message": msg}
 
 
 def extract_json(text: str) -> dict | None:

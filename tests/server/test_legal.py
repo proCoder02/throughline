@@ -43,7 +43,7 @@ os.environ["LEGAL_ENTITY_NAME"] = "Example Tech Pvt Ltd"
 check("company details come from .env when set", "Example Tech Pvt Ltd" in anon.get("/terms").get_data(as_text=True))
 del os.environ["LEGAL_ENTITY_NAME"]
 priv = anon.get("/privacy").get_data(as_text=True)
-check("policy names every processor", all(p in priv for p in ["Deepgram", "Groq", "Ollama", "Cloudflare", "LiveKit", "Firebase", "Hostinger", "Oracle", "Overpass"]))
+check("policy names every processor", all(p in priv for p in ["Deepgram", "Groq", "NVIDIA", "Cloudflare", "LiveKit", "Firebase", "Hostinger", "Oracle", "Overpass"]))
 check("policy says how calls are recorded (web = whole call)", "records the whole call" in priv)
 check("SPA routes unaffected", anon.get("/app").status_code == 200)
 

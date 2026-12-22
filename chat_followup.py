@@ -14,7 +14,7 @@ retrieval and a write after the reply. Gated by CHAT_FOLLOWUP_CONTEXT_ENABLED
 Second layer, the resolver (CHAT_RESOLVER_ENABLED, off by default): for a
 follow-up the rules above can't place ("what's the latest from him?" when
 the name was only in the assistant's reply, "what did the second one say?"),
-a small fast model on Groq rewrites the message into a standalone question
+a small fast model (llm job "fast") rewrites the message into a standalone question
 plus hints, used only to decide what to fetch. Any failure (timeout, bad
 JSON, missing key) returns None and the request carries on exactly as
 without it.
@@ -211,30 +211,17 @@ def parse_resolution(text):
 
 
 def resolve_with_llm(history, prompt, known_people=(), post=requests.post, thread_summary=""):
-    """Ask the small model; None on any failure so the caller just carries on."""
-    api_key = os.getenv("GROQ_API_KEY")
-    if not api_key:
-        ops_tasks.fail("GROQ_API_KEY not set")
-        return None
-    payload = {
-        "model": os.getenv("CHAT_RESOLVER_MODEL", "openai/gpt-oss-20b"),
-        "messages": build_resolver_messages(history, prompt, known_people, thread_summary),
-        "temperature": 0,
-        "max_tokens": 400,
-        "reasoning_effort": "low",
-        "include_reasoning": False,
-        "response_format": {"type": "json_object"},
-    }
+    """Ask the small model; None on any failure so the caller just carries on.
+    Provider and model: llm/config.py, job "fast" (the whole try, across
+    providers, fits in CHAT_RESOLVER_TIMEOUT_SECONDS)."""
+    import llm
     started = time.time()
     try:
-        response = post(
-            "https://api.groq.com/openai/v1/chat/completions",
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            json=payload,
-            timeout=float(os.getenv("CHAT_RESOLVER_TIMEOUT_SECONDS", "2.5")),
+        content = llm.text(
+            build_resolver_messages(history, prompt, known_people, thread_summary),
+            job="fast", temperature=0, max_tokens=400, response_format={"type": "json_object"},
+            timeout=float(os.getenv("CHAT_RESOLVER_TIMEOUT_SECONDS", "2.5")), post=post,
         )
-        response.raise_for_status()
-        content = response.json()["choices"][0]["message"].get("content") or ""
     except Exception as e:
         print(f"[chat-resolver] failed after {time.time() - started:.2f}s: {e!r}")
         ops_tasks.fail("timeout" if isinstance(e, requests.Timeout) else repr(e))

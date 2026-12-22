@@ -1769,88 +1769,19 @@ def parse_speakers(raw_text):
 # LLM call
 # ---------------------------------------------------------------------------
 
-def _ollama_api_keys():
-    """Every configured Ollama Cloud key, primary first -- olama_api_key_2
-    is a fallback for when the primary hits its rate limit/quota, not a
-    second account to load-balance across."""
-    keys = [
-        os.getenv("OLLAMA_API_KEY") or os.getenv("olama_api_key"),
-        os.getenv("OLLAMA_API_KEY_2") or os.getenv("olama_api_key_2"),
-    ]
-    return [k for k in keys if k]
-
-
-def _post_ollama_chat(payload):
-    """Shared POST for call_llm/call_llm_with_tools -- tries each configured
-    key in turn, falling through to the next one on a 429 (quota/rate limit)
-    or a timeout (Ollama Cloud occasionally not answering within 90s under
-    load -- confirmed live, not hypothetical), so a real error (bad payload,
-    5xx) still surfaces immediately instead of being masked by a pointless
-    retry on the same broken request."""
-    keys = _ollama_api_keys()
-    if not keys:
-        raise RuntimeError("Missing Ollama API key")
-
-    last_error = None
-    for i, api_key in enumerate(keys):
-        is_last_key = i == len(keys) - 1
-        try:
-            response = requests.post(
-                "https://ollama.com/api/chat",
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                },
-                json=payload,
-                timeout=90,
-            )
-        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
-            if not is_last_key:
-                print(f"[ollama] key {i + 1}/{len(keys)} timed out, trying next key")
-                last_error = e
-                continue
-            raise
-        if response.status_code == 429 and not is_last_key:
-            print(f"[ollama] key {i + 1}/{len(keys)} rate-limited, trying next key")
-            last_error = requests.HTTPError(response=response)
-            continue
-        response.raise_for_status()
-        return response.json()
-    raise last_error
-
-
 def call_llm(messages):
-    # Ollama Cloud bills by GPU-time/usage-level, not strict token count --
-    # lighter models (e.g. gpt-oss:20b) sit in a cheaper usage tier than
-    # gpt-oss:120b. Override via .env to test cost/quality tradeoff without
-    # touching code: OLLAMA_MODEL=gpt-oss:20b
-    payload = {
-        "model": os.getenv("OLLAMA_MODEL", "gpt-oss:120b"),
-        "messages": messages,
-        "stream": False,
-        # Confirmed live: the SAME dense-table degenerate-repetition
-        # failure call_groq_vision hit (see its own comment) also hit this
-        # function, processing a PDF-extracted policy document's premium
-        # table as plain text -- repeat_penalty/num_predict are Ollama's
-        # own names for frequency_penalty/max_tokens there. num_predict
-        # was briefly 3000, but that truncated legitimate long multi-page
-        # documents mid-section (confirmed live on a real 4-page policy
-        # PDF) before ever reaching SUMMARY/POLICY -- _looks_degenerate is
-        # the real backstop against repetition regardless of the cap, so
-        # this just needs to be generous enough for genuine long content.
-        "options": {"repeat_penalty": 1.3, "num_predict": 6000},
-    }
-    # The llm/ package picks the provider (Ollama, then OpenRouter, then Groq -- skipping any that recently failed).
-    return llm.chat(messages, ollama_post=_post_ollama_chat, ollama_options=payload["options"])["content"]
+    """Reply text for a list of chat messages. Which provider and model answer
+    is decided in one place, llm/config.py (job "chat"): NVIDIA first, Groq as
+    backup, skipping any that recently failed. _looks_degenerate is the
+    backstop against a model looping on dense tables."""
+    return llm.text(messages)
 
 
 def call_llm_with_tools(messages, tools):
-    """Tool-calling counterpart to call_llm, above -- same Ollama Cloud
-    endpoint and model, but returns the full assistant message (content +
-    tool_calls) instead of just the text, and passes the OpenAI-style
-    `tools` array through. gpt-oss (the default OLLAMA_MODEL) was built
-    with native function calling, so no model swap is needed for this."""
-    return llm.chat(messages, tools=tools, ollama_post=_post_ollama_chat)
+    """Tool-calling counterpart to call_llm: returns the full assistant
+    message (content + tool_calls, OpenAI shape) and passes the OpenAI-style
+    `tools` array through. Same providers as call_llm (llm/config.py)."""
+    return llm.chat(messages, tools=tools)
 
 
 # ---------------------------------------------------------------------------
@@ -3028,7 +2959,7 @@ def run_agent_tool_loop(cur, db, user_id, messages):
                 tool_activity.append(activity)
             mail_sources.extend(result.pop("_mail_sources", None) or [])
 
-            # tool_call_id: OpenAI-style providers (OpenRouter, Groq) match each result to its call.
+            # tool_call_id: OpenAI-style providers (NVIDIA, Groq) match each result to its call.
             messages.append({"role": "tool", "content": json.dumps(result),
                              **({"tool_call_id": call["id"]} if call.get("id") else {})})
 
@@ -3075,58 +3006,25 @@ def _strip_think_block(text):
 
 
 def call_groq_vision(image_bytes, mimetype, instruction):
-    """Vision-capable counterpart to call_llm, above -- deliberately a
-    separate function rather than a branch inside call_llm, since the
-    provider (Groq, not Ollama Cloud) and request shape (OpenAI-style
-    multimodal `content` blocks) both differ. GROQ_API_KEY is already live
-    in .env and already proven working for STT (USE_GROQ_STT) -- reusing it
-    here needs no new account/billing setup, unlike the earlier xAI/Grok
-    attempt that stalled on billing.
-
-    GROQ_VISION_MODEL is overridable via .env for the same reason
-    OLLAMA_MODEL is above: Groq's vision-capable models are preview/evaluation
-    models that get renamed or deprecated (meta-llama/llama-4-scout-17b-16e-
-    instruct, vision-capable, was already deprecated once) -- a future rename
-    should be a .env edit, not a code change."""
-    api_key = os.getenv("GROQ_API_KEY")
-    if not api_key:
-        raise RuntimeError("Missing GROQ_API_KEY")
-
+    """Reads an image (receipt, policy card, note) with a vision model.
+    Provider and model come from llm/config.py, job "vision" (Groq first,
+    NVIDIA as backup); the name is kept for existing callers."""
     b64 = base64.b64encode(image_bytes).decode("ascii")
-    payload = {
-        "model": os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b"),
-        "messages": [{
-            "role": "user",
-            "content": [
-                {"type": "text", "text": instruction},
-                {"type": "image_url", "image_url": {"url": f"data:{mimetype};base64,{b64}"}},
-            ],
-        }],
-        "temperature": 0.2,
-        # Confirmed live: a dense table (a real insurance policy's premium
-        # breakdown) sent the model into a degenerate loop, repeating one
-        # line dozens of times and never reaching the SUMMARY/TRANSACTION/
-        # POLICY sections at all. frequency_penalty discourages exactly
-        # this. max_tokens was briefly 3000 as a hard backstop, but that
-        # truncated legitimate long multi-page documents mid-section before
-        # ever reaching SUMMARY/POLICY (confirmed live) -- _looks_degenerate
-        # is the real backstop against a runaway loop regardless of the cap,
-        # so this just needs enough room for genuine long content.
-        "frequency_penalty": 0.4,
-        "max_tokens": 6000,
-    }
-    response = requests.post(
-        "https://api.groq.com/openai/v1/chat/completions",
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-        json=payload,
-        timeout=90,
-    )
-    response.raise_for_status()
-    result = response.json()
-    content = result["choices"][0]["message"]["content"]
+    messages = [{
+        "role": "user",
+        "content": [
+            {"type": "text", "text": instruction},
+            {"type": "image_url", "image_url": {"url": f"data:{mimetype};base64,{b64}"}},
+        ],
+    }]
+    # Confirmed live: a dense table (a real insurance policy's premium
+    # breakdown) sent the model into a degenerate loop, repeating one line
+    # dozens of times and never reaching the SUMMARY/TRANSACTION/POLICY
+    # sections at all. frequency_penalty discourages exactly this. max_tokens
+    # was briefly 3000 as a hard backstop, but that truncated legitimate long
+    # multi-page documents mid-section (confirmed live) -- _looks_degenerate
+    # is the real backstop against a runaway loop regardless of the cap.
+    content = llm.text(messages, job="vision", temperature=0.2, frequency_penalty=0.4, max_tokens=6000)
     return _strip_think_block(content)
 
 
@@ -3189,7 +3087,7 @@ def extract_json(text):
     return None
 
 
-# Cost knobs: larger batch = fewer Ollama calls (less repeated system-prompt
+# Cost knobs: larger batch = fewer LLM calls (less repeated system-prompt
 # overhead); higher word floor = skip calls on trivially short/filler batches.
 BACKGROUND_ANALYSIS_BATCH_SIZE = int(os.getenv("BACKGROUND_ANALYSIS_BATCH_SIZE", "12"))
 MIN_WORDS_FOR_ANALYSIS = int(os.getenv("MIN_WORDS_FOR_ANALYSIS", "8"))
@@ -4628,7 +4526,7 @@ def ws_listen(ws):
                 line = f"{label_for(speaker_idx)}: {text}"
                 state["transcript_lines"].append((speaker_idx, line))
                 state["pending_lines"].append(line)
-                # Batching more lines per call means fewer Ollama calls overall,
+                # Batching more lines per call means fewer LLM calls overall,
                 # and since the system prompt is billed on every call, fewer
                 # calls = less repeated overhead for the same coverage.
                 should_analyze = len(state["pending_lines"]) >= BACKGROUND_ANALYSIS_BATCH_SIZE
@@ -4837,7 +4735,7 @@ def analyze_conversation():
         status = e.response.status_code if e.response is not None else 500
         if status == 429:
             return jsonify({
-                "error": "Ollama quota is currently exhausted or rate limited. Please try again later."
+                "error": "The AI service is busy right now. Please try again in a minute."
             }), 429
         return jsonify({"error": str(e)}), status
     except RuntimeError as e:
@@ -7475,7 +7373,7 @@ def chat():
         status = e.response.status_code if e.response is not None else 500
         if status == 429:
             return jsonify({
-                "reply": "Ollama quota is currently exhausted or rate limited. Please try again later or use a different API key."
+                "reply": "The AI service is busy right now. Please try again in a minute."
             })
         try:
             error_json = e.response.json()
@@ -7965,7 +7863,7 @@ def chat_global():
         status = e.response.status_code if e.response is not None else 500
         if status == 429:
             return jsonify({
-                "reply": "Ollama quota is currently exhausted or rate limited. Please try again later or use a different API key."
+                "reply": "The AI service is busy right now. Please try again in a minute."
             })
         try:
             error_json = e.response.json()

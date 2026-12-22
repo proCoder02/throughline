@@ -5,7 +5,7 @@ model, so anything said earlier in a long thread ("I'm getting Priya a
 Kindle", "keep it under 2000") is simply gone by turn 8. This keeps a short
 summary of everything that has scrolled out of that window: after a reply,
 in the background, the messages that just fell out are folded into the
-summary by a small fast model on Groq; on the next turn the summary rides
+summary by a small fast model (llm job "fast"); on the next turn the summary rides
 along in the system prompt (and to the follow-up resolver).
 
 One row per user, created lazily (same pattern as meet/schema.py). Gated by
@@ -118,26 +118,14 @@ def build_messages(previous_summary, rows):
 
 
 def summarize(previous_summary, rows, post=requests.post):
-    """New summary text, or None on any failure."""
-    api_key = os.getenv("GROQ_API_KEY")
-    if not api_key or not rows:
+    """New summary text, or None on any failure. Provider and model:
+    llm/config.py, job "fast"."""
+    if not rows:
         return None
+    import llm
     try:
-        response = post(
-            "https://api.groq.com/openai/v1/chat/completions",
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            json={
-                "model": os.getenv("CHAT_SUMMARY_MODEL", "openai/gpt-oss-20b"),
-                "messages": build_messages(previous_summary, rows),
-                "temperature": 0,
-                "max_tokens": 700,
-                "reasoning_effort": "low",
-                "include_reasoning": False,
-            },
-            timeout=30,  # background: no user is waiting on this
-        )
-        response.raise_for_status()
-        text = (response.json()["choices"][0]["message"].get("content") or "").strip()
+        text = llm.text(build_messages(previous_summary, rows), job="fast", temperature=0, max_tokens=700,
+                        timeout=30, post=post).strip()  # background: no user is waiting on this
     except Exception as e:
         print(f"[chat-summary] summarize failed: {e!r}")
         return None
