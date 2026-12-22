@@ -39,7 +39,7 @@ def ollama(messages, tools, max_tokens, options, ollama_post=None):
 
 def openai_compatible(name, messages, tools, max_tokens, options=None, ollama_post=None):
     url, key_env, model_env = config.OPENAI_COMPATIBLE[name]
-    body = {"model": os.getenv(model_env, config.DEFAULT_MODEL), "messages": messages, "max_tokens": max_tokens}
+    body = {"model": os.getenv(model_env) or config.DEFAULT_MODELS.get(name, config.DEFAULT_MODEL), "messages": messages, "max_tokens": max_tokens}
     if tools:
         body["tools"] = tools
     headers = {"Authorization": "Bearer " + os.getenv(key_env, "").strip()}
@@ -58,6 +58,7 @@ def openai_compatible(name, messages, tools, max_tokens, options=None, ollama_po
 
 
 PROVIDERS = {
+    "nvidia": lambda *a, **k: openai_compatible("nvidia", *a, **k),
     "ollama": ollama,
     "openrouter": lambda *a, **k: openai_compatible("openrouter", *a, **k),
     "groq": lambda *a, **k: openai_compatible("groq", *a, **k),

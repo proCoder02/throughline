@@ -5,15 +5,18 @@ import os
 
 # Default order; only providers with a key set are used. Override with
 # LLM_PROVIDERS=openrouter,ollama (comma separated).
-DEFAULT_ORDER = "ollama,openrouter,groq"
+DEFAULT_ORDER = "nvidia,ollama,openrouter,groq"
 
 OLLAMA_URL = "https://ollama.com/api/chat"
 OPENAI_COMPATIBLE = {
     # name: (endpoint, key env var, model env var)
+    "nvidia": ("https://integrate.api.nvidia.com/v1/chat/completions", "NVIDIA_API_KEY", "NVIDIA_MODEL"),
     "openrouter": ("https://openrouter.ai/api/v1/chat/completions", "OPENROUTER_API_KEY", "OPENROUTER_MODEL"),
     "groq": ("https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY", "GROQ_CHAT_MODEL"),
 }
 DEFAULT_MODEL = "openai/gpt-oss-120b"
+# Per-provider default where DEFAULT_MODEL isn't offered (NVIDIA retired gpt-oss-120b on 2026-09-03).
+DEFAULT_MODELS = {"nvidia": "nvidia/nemotron-3.5-super-vl-120b-a12b"}
 DEFAULT_OLLAMA_MODEL = "gpt-oss:120b"
 TIMEOUT = 90
 

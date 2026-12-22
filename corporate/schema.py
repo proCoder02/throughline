@@ -279,7 +279,7 @@ ALTER TABLE corp.commitments ADD CONSTRAINT commitments_status_check
     CHECK (status IN ('requested', 'detected', 'open', 'overdue', 'done', 'dropped', 'declined'));
 ALTER TABLE corp.commitments DROP CONSTRAINT IF EXISTS commitments_source_type_check;
 ALTER TABLE corp.commitments ADD CONSTRAINT commitments_source_type_check
-    CHECK (source_type IN ('meeting', 'thread', 'manual', 'request'));
+    CHECK (source_type IN ('meeting', 'thread', 'manual', 'request', 'email'));
 CREATE INDEX IF NOT EXISTS idx_corp_commitments_supports ON corp.commitments (supports_id);
 CREATE INDEX IF NOT EXISTS idx_corp_commitments_project ON corp.commitments (project_id);
 
