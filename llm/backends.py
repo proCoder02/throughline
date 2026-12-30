@@ -7,6 +7,11 @@ import requests
 
 from . import config
 
+# Called after every successful response as fn(provider, job, model, usage),
+# usage being the response's OpenAI-style token counts. The billing meter
+# registers here; a failing hook never fails the model call.
+usage_hooks: list = []
+
 
 def call(name, job, messages, *, tools=None, max_tokens=None, timeout=None, post=None, **params):
     """One request to one provider. Returns an assistant message:
@@ -15,7 +20,8 @@ def call(name, job, messages, *, tools=None, max_tokens=None, timeout=None, post
     params: optional request fields such as temperature, frequency_penalty,
     response_format; None values are left out."""
     spec = config.PROVIDERS[name]
-    body = {"model": config.model(name, job), "messages": messages, **spec.get("extra", {}).get(job, {})}
+    model = config.model(name, job)
+    body = {"model": model, "messages": messages, **spec.get("extra", {}).get(job, {})}
     body.update({k: v for k, v in params.items() if v is not None})
     if max_tokens:
         body["max_tokens"] = max_tokens
@@ -29,6 +35,11 @@ def call(name, job, messages, *, tools=None, max_tokens=None, timeout=None, post
     data = r.json()
     if data.get("error"):  # some gateways answer 200 with an error body
         raise RuntimeError(str(data["error"])[:300])
+    for hook in usage_hooks:
+        try:
+            hook(name, job, model, data.get("usage"))
+        except Exception as e:  # noqa: BLE001
+            print(f"[llm] usage hook failed ({e!r})")
     msg = (data.get("choices") or [{}])[0].get("message") or {}
     out = {"role": "assistant", "content": msg.get("content") or ""}
     if msg.get("tool_calls"):

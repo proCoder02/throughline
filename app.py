@@ -50,6 +50,7 @@ import chat_summary
 import mail_sent_box
 import legal
 import llm
+from billing import meter as _billing_meter  # usage meter: transcription, Listen, calls (billing/meter.py)
 import storage as storage_module
 from ops.dashboard import admin_bp
 from ops.scheduler import custom_job_scheduler
@@ -3281,7 +3282,9 @@ def _transcribe_with_deepgram(audio_bytes, content_type):
         timeout=120,
     )
     resp.raise_for_status()
-    utterances = (resp.json().get("results") or {}).get("utterances") or []
+    body = resp.json()
+    _meter_stt("deepgram", (body.get("metadata") or {}).get("duration"), audio_bytes)
+    utterances = (body.get("results") or {}).get("utterances") or []
     lines, segments = [], []
     for utt in utterances:
         text = (utt.get("transcript") or "").strip()
@@ -3352,16 +3355,29 @@ def _transcribe_with_groq(audio_bytes, content_type):
         "https://api.groq.com/openai/v1/audio/transcriptions",
         headers={"Authorization": f"Bearer {api_key}"},
         files={"file": (f"audio.{ext}", io.BytesIO(audio_bytes), mimetype)},
-        data={"model": "whisper-large-v3-turbo", "response_format": "json"},
+        # verbose_json: same text, plus the audio's duration for the usage meter.
+        data={"model": "whisper-large-v3-turbo", "response_format": "verbose_json"},
         timeout=120,
     )
     if resp.status_code >= 400:
         print(f"[stt] Groq {resp.status_code} for {len(audio_bytes)} bytes as .{ext} ({mimetype}): {resp.text[:300]}")
     resp.raise_for_status()
-    text = (resp.json().get("text") or "").strip()
+    body = resp.json()
+    _meter_stt("groq", body.get("duration"), audio_bytes)
+    text = (body.get("text") or "").strip()
     if not text:
         return "", []
     return f"Speaker 0: {text}", [{"speaker": "Speaker 0", "text": text, "start": None, "end": None}]
+
+
+def _meter_stt(provider, duration, audio_bytes):
+    """Usage meter (billing/meter.py): seconds transcribed. When the provider
+    doesn't say, estimated from the file size (~64 kbit/s) and marked so."""
+    try:
+        seconds = float(duration) if duration else len(audio_bytes) / 8000
+        _billing_meter.stt(provider, seconds, estimated=not duration)
+    except Exception as e:  # noqa: BLE001 -- metering never fails a transcription
+        print(f"[billing.meter] stt not recorded ({e!r})")
 
 
 def transcribe_audio_bytes(audio_bytes, content_type):
@@ -3387,6 +3403,16 @@ def transcribe_audio_bytes(audio_bytes, content_type):
     return _transcribe_with_deepgram(audio_bytes, content_type)
 
 
+def _hours_limit_response(user_id, key):
+    """402 when the person's plan hours for this month are used up
+    (billing/; only when BILLING_ENFORCE=true), else None."""
+    import billing
+    msg = billing.over_limit(user_id, key)
+    if not msg:
+        return None
+    return jsonify({"error": msg, "kind": key, "upgrade": "/pricing"}), 402
+
+
 @app.route("/transcribe", methods=["POST"])
 @login_required
 def transcribe_audio():
@@ -3399,6 +3425,11 @@ def transcribe_audio():
     audio_file = request.files["audio"]
     audio_bytes = audio_file.read()
     content_type = audio_file.mimetype or "audio/webm"
+    # Plan hours apply to recordings, not short voice notes (~2 min at 64 kbit/s).
+    if len(audio_bytes) > 1_000_000:
+        blocked = _hours_limit_response(current_user_id(), "record_hours_month")
+        if blocked:
+            return blocked
 
     try:
         transcript_text, segments = transcribe_audio_bytes(audio_bytes, content_type)
@@ -4416,6 +4447,11 @@ def ws_listen(ws):
     if not api_key:
         ws.send(json.dumps({"type": "error", "message": "Missing DEEPGRAM_API_KEY"}))
         return
+    import billing
+    over = billing.over_limit(user_id, "live_hours_month")  # only when BILLING_ENFORCE=true
+    if over:
+        ws.send(json.dumps({"type": "error", "kind": "live_hours_month", "message": over, "upgrade": "/pricing"}))
+        return
 
     db = get_db()
     cur = dict_cursor(db)
@@ -4576,6 +4612,7 @@ def ws_listen(ws):
     threading.Thread(target=audio_classifier_worker, daemon=True).start()
 
     _live_listen_sessions.opened()
+    listen_started = time.monotonic()
     try:
         while True:
             chunk = ws.receive()
@@ -4614,6 +4651,8 @@ def ws_listen(ws):
                 break
     finally:
         _live_listen_sessions.closed()
+        # Usage meter: Deepgram streaming bills for the time the stream is open.
+        _billing_meter.live("deepgram", time.monotonic() - listen_started, user_id=user_id)
         state["stop"] = True
         try:
             dg_ws.close()
@@ -6544,11 +6583,15 @@ def leave_call(call_id):
     cur = dict_cursor(db)
     cur.execute(
         "UPDATE call_participants SET status = 'left', left_at = now() "
-        "WHERE call_id = %s AND user_id = %s RETURNING id",
+        "WHERE call_id = %s AND user_id = %s "
+        "RETURNING id, EXTRACT(EPOCH FROM (left_at - joined_at)) AS seconds",
         (call_id, user_id),
     )
-    if not cur.fetchone():
+    left = cur.fetchone()
+    if not left:
         return jsonify({"error": "Call not found"}), 404
+    if left["seconds"]:  # usage meter: LiveKit bills each participant's minutes
+        _billing_meter.call("livekit", float(left["seconds"]) / 60, user_id=user_id)
 
     cur.execute(
         "SELECT count(*) AS n FROM call_participants WHERE call_id = %s AND status = 'joined'",
@@ -6624,6 +6667,9 @@ def upload_call_recording(call_id):
         return jsonify({"error": "Call not found"}), 404
     if call["conversation_id"]:
         return jsonify({"conversation_id": call["conversation_id"], "already_processed": True})
+    blocked = _hours_limit_response(user_id, "record_hours_month")
+    if blocked:
+        return blocked
 
     audio_file = request.files["audio"]
     audio_bytes = audio_file.read()
@@ -6768,7 +6814,8 @@ def process_own_call_recording_job(call_id, user_id, audio_path, content_type, c
             pass
 
     try:
-        raw_transcript, _segments = transcribe_audio_bytes(audio_bytes, content_type)
+        with _billing_meter.acting_as(user_id):  # background job: no request user to charge
+            raw_transcript, _segments = transcribe_audio_bytes(audio_bytes, content_type)
     except RuntimeError as e:
         return {"error": str(e)}
     except requests.RequestException as e:
@@ -6842,6 +6889,9 @@ def _upload_own_call_recording(call_id):
         return jsonify({"error": "Call not found"}), 404
     if row["recording_uploaded_at"]:
         return jsonify({"conversation_id": row["conversation_id"], "already_processed": True})
+    blocked = _hours_limit_response(user_id, "record_hours_month")
+    if blocked:
+        return blocked
 
     required_key = "GROQ_API_KEY" if os.getenv("USE_GROQ_STT", "false").strip().lower() == "true" else "DEEPGRAM_API_KEY"
     if not os.getenv(required_key):
@@ -9177,6 +9227,19 @@ try:
 except Exception as e:
     print(f"[pay] not registered: {e!r}")
 
+
+# Plans and pricing (billing/) -- /billing/plans, /billing/me, /pricing; edited from
+# the ops dashboard (/admin/pricing). Limits enforced only with BILLING_ENFORCE=true.
+try:
+    from billing import create_billing_blueprint
+    app.register_blueprint(create_billing_blueprint(
+        get_db=get_db, dict_cursor=dict_cursor, login_required=login_required, current_user_id=current_user_id,
+        redis_client=redis_client, legal_info=legal.legal_info,
+        get_raw_connection=get_raw_connection, release_raw_connection=release_raw_connection,
+    ))
+    print("[billing] enabled")
+except Exception as e:
+    print(f"[billing] not registered: {e!r}")
 
 # Throughline Corporate (corporate/) -- organisations, departments, teams,
 # invitations. Self-contained, off unless CORPORATE_ENABLED=true.

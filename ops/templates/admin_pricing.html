@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pricing & plans · Throughline Ops</title>
+<script>
+  (function () {
+    var saved = null;
+    try { saved = localStorage.getItem('admin_theme'); } catch (e) {}
+    var theme = saved === 'light' || saved === 'dark' ? saved
+      : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+    document.documentElement.dataset.theme = theme;
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* Same tokens and shell as admin_dashboard.html. */
+  :root {
+    --bg: #1e1f22; --panel: #2b2d31; --panel-2: #313338; --hover: #35373c; --border: #3a3c42; --border-soft: #2f3136;
+    --text: #f2f3f5; --text-soft: #b5b7bc; --text-faint: #8a8d93; --accent: #1FC8B4; --accent-solid: #128176;
+    --ok: #3ccf7f; --ok-bg: rgba(60,207,127,0.14); --warn: #f0c35b; --warn-bg: rgba(240,195,91,0.14);
+    --crit: #f2686c; --crit-bg: rgba(242,104,108,0.15);
+    --radius-sm: 6px; --radius-md: 10px; --radius-pill: 999px; --shadow: 0 1px 2px rgba(0,0,0,0.3);
+    --mono: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+    color-scheme: dark;
+  }
+  :root[data-theme="light"] {
+    --bg: #f4f5f7; --panel: #ffffff; --panel-2: #f7f8fa; --hover: #eef0f3; --border: #dfe2e7; --border-soft: #eceef1;
+    --text: #15171a; --text-soft: #4f535b; --text-faint: #6f737b; --accent: #0F9C8C; --accent-solid: #0e816f;
+    --ok: #1b7f47; --ok-bg: rgba(27,127,71,0.10); --warn: #8a6200; --warn-bg: rgba(186,134,0,0.12);
+    --crit: #b4232a; --crit-bg: rgba(180,35,42,0.09); --shadow: 0 1px 2px rgba(20,20,30,0.06);
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased;
+    font: 14px/1.45 "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  td, .num { font-variant-numeric: tabular-nums; }
+  a { color: var(--accent); }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+  .shell { display: grid; grid-template-columns: 216px minmax(0, 1fr); min-height: 100vh; }
+  .sidebar { position: sticky; top: 0; height: 100vh; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--border-soft); padding: 18px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 0 18px 18px; font-weight: 800; font-size: 15px; }
+  .brand-mark { width: 26px; height: 26px; border-radius: 7px; background: var(--accent-solid); display: grid; place-items: center; color: #fff; font-size: 13px; }
+  .nav-label { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-faint); padding: 14px 18px 6px; }
+  .nav a { display: flex; align-items: center; gap: 8px; padding: 7px 18px; font-size: 13px; font-weight: 500; color: var(--text-soft); text-decoration: none; border-left: 2px solid transparent; }
+  .nav a:hover { background: var(--hover); color: var(--text); }
+  .nav a.active { color: var(--text); border-left-color: var(--accent); background: var(--hover); }
+
+  .main { min-width: 0; }
+  .topbar { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border-soft); display: flex; align-items: center; gap: 12px; padding: 12px 28px; flex-wrap: wrap; }
+  .topbar h1 { font-size: 17px; margin: 0; font-weight: 700; }
+  .spacer { flex: 1; }
+  .pill { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: var(--radius-pill); }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .pill.muted { background: var(--panel-2); color: var(--text-faint); }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--border);
+    background: var(--panel); font-size: 13px; font-weight: 600; cursor: pointer; color: var(--text); text-decoration: none; white-space: nowrap; }
+  .btn:hover { background: var(--hover); }
+  .btn:disabled { opacity: .55; cursor: default; }
+  .btn.small { height: 26px; font-size: 12px; padding: 0 9px; }
+  .btn.primary { background: var(--accent-solid); border-color: var(--accent-solid); color: #fff; }
+  .btn.danger { color: var(--crit); border-color: color-mix(in srgb, var(--crit) 45%, var(--border)); }
+  .btn.danger:hover { background: var(--crit-bg); }
+
+  .content { padding: 22px 28px 64px; max-width: 1320px; }
+  .note { padding: 10px 14px; border-radius: var(--radius-md); margin-bottom: 18px; font-size: 13px; background: var(--warn-bg); color: var(--text); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
+  .note.ok { background: var(--ok-bg); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+  section { margin-bottom: 30px; scroll-margin-top: 70px; }
+  .sec-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+  .sec-head h2 { font-size: 15px; margin: 0; font-weight: 700; }
+  .sec-head .hint { color: var(--text-faint); font-size: 12.5px; }
+  .sec-head .btn { margin-left: auto; }
+  .card { background: var(--panel); border: 1px solid var(--border-soft); border-radius: var(--radius-md); box-shadow: var(--shadow); overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-size: 11.5px; font-weight: 700; letter-spacing: .03em; color: var(--text-faint); padding: 9px 12px; border-bottom: 1px solid var(--border-soft); background: var(--panel-2); white-space: nowrap; }
+  td { padding: 9px 12px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  .group-row td { background: var(--panel-2); font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text-faint); padding: 6px 12px; }
+  .plan-name { font-weight: 700; }
+  .sub { color: var(--text-faint); font-size: 12px; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .cell-btn { background: none; border: 1px dashed transparent; border-radius: var(--radius-sm); padding: 3px 7px; cursor: pointer; text-align: left; min-width: 54px; }
+  .cell-btn:hover { border-color: var(--border); background: var(--hover); }
+  .cell-btn .unl { color: var(--accent); font-weight: 600; }
+  .cell-btn .none { color: var(--text-faint); }
+  .price { font-weight: 700; }
+  .ver { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: var(--radius-pill); background: var(--panel-2); color: var(--text-soft); margin-left: 4px; }
+  .off-tag { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: var(--radius-pill); background: var(--crit-bg); color: var(--crit); margin-left: 4px; }
+  .empty { padding: 18px; color: var(--text-faint); font-size: 13px; }
+  details.hist summary { cursor: pointer; color: var(--accent); font-size: 12px; font-weight: 600; }
+  details.hist table { margin-top: 6px; font-size: 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .kpi { background: var(--panel); border: 1px solid var(--border-soft); border-radius: var(--radius-md); padding: 12px 14px; }
+  .kpi .v { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .kpi .l { color: var(--text-faint); font-size: 12px; }
+  .usage-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 1100px) { .usage-grid { grid-template-columns: 1fr; } }
+  .margin-ok { color: var(--ok); font-weight: 700; } .margin-bad { color: var(--crit); font-weight: 700; } .margin-warn { color: var(--warn); font-weight: 700; }
+  .audit-change { font-family: var(--mono); font-size: 11.5px; color: var(--text-soft); }
+
+  dialog { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); color: var(--text); padding: 0; width: min(460px, 92vw); box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  dialog form { padding: 18px 20px; display: grid; gap: 12px; }
+  dialog h3 { margin: 0; font-size: 16px; }
+  dialog .explain { color: var(--text-soft); font-size: 13px; margin: 0; }
+  label { display: grid; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--text-soft); }
+  label.inline { display: flex; align-items: center; gap: 8px; }
+  input[type=text], input[type=number], select { height: 34px; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--panel-2); font-size: 13.5px; color: var(--text); }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+  .err { color: var(--crit); font-size: 12.5px; min-height: 1em; }
+  .results { display: grid; gap: 2px; max-height: 160px; overflow-y: auto; }
+  .results button { text-align: left; background: var(--panel-2); border: 1px solid transparent; border-radius: var(--radius-sm); padding: 6px 9px; cursor: pointer; font-size: 13px; }
+  .results button:hover, .results button.picked { border-color: var(--accent); }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 9px 14px; border-radius: var(--radius-sm); font-size: 13px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 20; }
+  .toast.show { opacity: 1; }
+  @media (max-width: 860px) { .shell { grid-template-columns: 1fr; } .sidebar { display: none; } .content { padding: 16px; } }
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav class="sidebar" aria-label="Sections">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">T</span>Throughline Ops</div>
+    <div class="nav">
+      <div class="nav-label">Monitor</div>
+      <a href="/admin#overview">Overview</a>
+      <a href="/admin#jobs">Jobs &amp; workers</a>
+      <a href="/admin#activity">Activity</a>
+      <div class="nav-label">Business</div>
+      <a href="/admin/pricing" class="active" aria-current="page">Pricing &amp; plans</a>
+      <a href="#plans">· Plans &amp; limits</a>
+      <a href="#usage">· Usage &amp; cost</a>
+      <a href="#people">· People on paid plans</a>
+      <a href="#overrides">· Overrides</a>
+      <a href="#audit">· Change log</a>
+      <a href="/pricing" target="_blank" rel="noopener">Public pricing page ↗</a>
+    </div>
+  </nav>
+
+  <div class="main">
+    <header class="topbar">
+      <h1>Pricing &amp; plans</h1>
+      <span id="enforce-pill" class="pill muted">…</span>
+      <span class="spacer"></span>
+      <button class="btn" id="refresh" type="button">Refresh</button>
+      <a class="btn" href="/admin/logout">Log out</a>
+    </header>
+
+    <div class="content">
+      <div id="enforce-note" class="note" hidden></div>
+
+      <section id="plans">
+        <div class="sec-head">
+          <h2>Plans &amp; limits</h2>
+          <span class="hint">Click a limit to change it: applies to everyone on that plan within <span id="cache-s">60</span> s. Prices are versioned: a new price is for new subscribers only.</span>
+        </div>
+        <div class="card"><table id="plans-table"><thead></thead><tbody></tbody></table></div>
+      </section>
+
+      <section id="usage">
+        <div class="sec-head">
+          <h2>Usage &amp; cost this month</h2>
+          <span class="hint" id="usage-hint">What people used and what it cost us (estimates at list prices).</span>
+        </div>
+        <div class="kpis" id="usage-kpis"></div>
+        <div class="usage-grid">
+          <div class="card" id="usage-plans"></div>
+          <div class="card" id="usage-services"></div>
+        </div>
+        <div class="sec-head" style="margin-top:14px"><h2 style="font-size:13.5px">Heaviest users</h2></div>
+        <div class="card" id="usage-top"></div>
+        <details class="hist" style="margin-top:10px"><summary>Unit prices the meter assumes</summary><div class="card" id="usage-prices" style="margin-top:6px"></div></details>
+      </section>
+
+      <section id="people">
+        <div class="sec-head">
+          <h2>People and organisations on paid plans</h2>
+          <span class="hint">Everyone else is on Free.</span>
+          <button class="btn primary" id="grant-open" type="button">Grant a plan</button>
+        </div>
+        <div class="card" id="subs"></div>
+      </section>
+
+      <section id="overrides">
+        <div class="sec-head">
+          <h2>Overrides</h2>
+          <span class="hint">One limit changed for one person or org; wins over their plan.</span>
+          <button class="btn" id="ov-open" type="button">Add override</button>
+        </div>
+        <div class="card" id="ovs"></div>
+      </section>
+
+      <section id="audit">
+        <div class="sec-head"><h2>Change log</h2><span class="hint">Every pricing change, newest first.</span></div>
+        <div class="card" id="audit-list"></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<dialog id="dlg-limit"><form method="dialog">
+  <h3 id="lim-title"></h3>
+  <p class="explain" id="lim-explain"></p>
+  <label>New value <input type="number" step="any" id="lim-value" placeholder="-1 = unlimited · empty = remove"></label>
+  <div class="err" id="lim-err"></div>
+  <div class="actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" id="lim-save" type="button">Save</button></div>
+</form></dialog>
+
+<dialog id="dlg-price"><form method="dialog">
+  <h3 id="price-title"></h3>
+  <p class="explain" id="price-explain"></p>
+  <div class="row2">
+    <label>Monthly (₹) <input type="number" min="0" step="1" id="price-month" required></label>
+    <label>Yearly (₹) <input type="number" min="0" step="1" id="price-year" placeholder="none"></label>
+  </div>
+  <label class="inline"><input type="checkbox" id="price-gst"> Price includes GST</label>
+  <label>Why (shown in history) <input type="text" id="price-note" maxlength="200" placeholder="e.g. Founding price ends"></label>
+  <div class="err" id="price-err"></div>
+  <div class="actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" id="price-save" type="button">Publish new price</button></div>
+</form></dialog>
+
+<dialog id="dlg-plan"><form method="dialog">
+  <h3 id="plan-title"></h3>
+  <label>Name <input type="text" id="plan-name" maxlength="40"></label>
+  <label>One line under the name <input type="text" id="plan-tag" maxlength="120"></label>
+  <label class="inline"><input type="checkbox" id="plan-active"> Shown on the pricing page and in the app</label>
+  <div class="err" id="plan-err"></div>
+  <div class="actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" id="plan-save" type="button">Save</button></div>
+</form></dialog>
+
+<dialog id="dlg-grant"><form method="dialog">
+  <h3>Grant a plan</h3>
+  <p class="explain">Replaces their current plan. At today's price; no payment is taken (for pilots, founding users and invoiced customers).</p>
+  <label>Person or organisation <input type="text" id="grant-q" placeholder="Username, email or org name" autocomplete="off"></label>
+  <div class="results" id="grant-results"></div>
+  <label>Plan <select id="grant-plan"></select></label>
+  <div class="row2">
+    <label>For how many days <input type="number" min="1" id="grant-days" placeholder="until cancelled"></label>
+    <label>Seats (organisations) <input type="number" min="1" id="grant-seats"></label>
+  </div>
+  <label>Note <input type="text" id="grant-note" maxlength="200" placeholder="e.g. IIM Indore pilot"></label>
+  <div class="err" id="grant-err"></div>
+  <div class="actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" id="grant-save" type="button">Grant</button></div>
+</form></dialog>
+
+<dialog id="dlg-ov"><form method="dialog">
+  <h3>Add override</h3>
+  <label>Person or organisation <input type="text" id="ov-q" placeholder="Username, email or org name" autocomplete="off"></label>
+  <div class="results" id="ov-results"></div>
+  <div class="row2">
+    <label>Limit <select id="ov-key"></select></label>
+    <label>Value <input type="number" step="any" id="ov-value" placeholder="-1 = unlimited"></label>
+  </div>
+  <label>For how many days <input type="number" min="1" id="ov-days" placeholder="until removed"></label>
+  <label>Reason <input type="text" id="ov-reason" maxlength="200"></label>
+  <div class="err" id="ov-err"></div>
+  <div class="actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" id="ov-save" type="button">Add</button></div>
+</form></dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const inr = (n) => n == null ? "—" : "₹" + Number(n).toLocaleString("en-IN");
+let S = null;
+
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2600); }
+
+async function api(path, method = "GET", body) {
+  const r = await fetch(path, { method, headers: { "X-Ops-Request": "1", "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
+  if (r.redirected || r.status === 401) { location.href = "/admin/login"; throw new Error("signed out"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || data.ok === false) throw new Error(data.error || ("Failed (" + r.status + ")"));
+  return data;
+}
+
+function limitText(v, unit) {
+  if (v === undefined || v === null) return '<span class="none">—</span>';
+  if (v === -1) return '<span class="unl">Unlimited</span>';
+  return esc(v) + ' <span class="sub">' + esc(v === 1 ? unit.replace(/s$/, "") : unit) + '</span>';
+}
+function people(code) {
+  const c = (S.counts || {})[code] || {};
+  const bits = [];
+  if (c.users) bits.push(c.users + (c.users === 1 ? " person" : " people"));
+  if (c.orgs) bits.push(c.orgs + (c.orgs === 1 ? " org" : " orgs") + (c.seats ? " · " + c.seats + " seats" : ""));
+  return bits.join("<br>") || '<span class="sub">nobody yet</span>';
+}
+
+function renderPlans() {
+  const L = S.limit_labels;
+  $("plans-table").querySelector("thead").innerHTML = "<tr><th>Plan</th><th>Current price</th><th>On it</th>" +
+    L.map((l) => "<th>" + esc(l.label) + "</th>").join("") + "<th></th></tr>";
+  let html = "", lastAud = null;
+  for (const p of S.plans) {
+    if (p.audience !== lastAud) { lastAud = p.audience; html += '<tr class="group-row"><td colspan="' + (L.length + 4) + '">' + (p.audience === "b2c" ? "Personal (B2C)" : "Teams (B2B)") + "</td></tr>"; }
+    const pr = p.price || {};
+    const priceCell = '<span class="price">' + inr(pr.month) + '</span><span class="sub">/mo' + (p.per_seat ? "/seat" : "") + '</span><span class="ver">v' + esc(pr.version) + '</span>' +
+      '<div class="sub">' + (pr.year != null ? inr(pr.year) + "/yr · " : "") + (pr.gst_inclusive ? "GST incl." : "+ GST") + (p.custom_quote ? " · quote" : "") + "</div>" +
+      (p.versions && p.versions.length > 1 ? '<details class="hist"><summary>' + p.versions.length + ' versions</summary><table>' +
+        p.versions.map((v) => "<tr><td>v" + v.version + "</td><td>" + inr(v.month) + "/mo</td><td>" + (v.year != null ? inr(v.year) + "/yr" : "") + "</td><td>" + esc(v.status) + '</td><td class="sub">' + esc((v.created_at || "").slice(0, 10)) + " " + esc(v.note) + "</td></tr>").join("") + "</table></details>" : "");
+    html += "<tr><td><div class=\"plan-name\">" + esc(p.name) + (p.active ? "" : '<span class="off-tag">hidden</span>') + '</div><div class="sub mono">' + esc(p.code) + "</div></td>" +
+      "<td>" + priceCell + "</td><td>" + people(p.code) + "</td>" +
+      L.map((l) => '<td><button type="button" class="cell-btn" data-limit="' + esc(p.code) + "|" + esc(l.key) + '">' + limitText(p.limits[l.key], l.unit) + "</button></td>").join("") +
+      '<td style="white-space:nowrap"><button class="btn small" type="button" data-price="' + esc(p.code) + '">New price</button> <button class="btn small" type="button" data-plan="' + esc(p.code) + '">Edit</button></td></tr>';
+  }
+  $("plans-table").querySelector("tbody").innerHTML = html;
+}
+
+function renderSubs() {
+  if (!S.subscribers.length) { $("subs").innerHTML = '<div class="empty">Nobody is on a paid plan yet. Use “Grant a plan” for pilots and founding users.</div>'; return; }
+  $("subs").innerHTML = "<table><thead><tr><th>Who</th><th>Plan</th><th>Price they pay</th><th>Seats</th><th>Ends</th><th>How</th><th></th></tr></thead><tbody>" +
+    S.subscribers.map((s) => "<tr><td>" + esc(s.owner_name || "#" + s.owner_id) + ' <span class="sub">' + esc(s.owner_type) + " " + s.owner_id + "</span></td>" +
+      "<td>" + esc(s.plan_name) + ' <span class="ver">v' + s.version + "</span></td><td>" + inr(s.month) + "/mo</td><td>" + (s.seats ?? "") + "</td>" +
+      "<td>" + (s.period_end ? esc(s.period_end.slice(0, 10)) + (s.expired ? ' <span class="off-tag">ended</span>' : "") : '<span class="sub">until cancelled</span>') + "</td>" +
+      "<td>" + esc(s.provider) + (s.note ? '<div class="sub">' + esc(s.note) + "</div>" : "") + "</td>" +
+      '<td><button class="btn small danger" type="button" data-cancel="' + s.id + '" data-who="' + esc(s.owner_name || s.owner_id) + '">Move to Free</button></td></tr>').join("") + "</tbody></table>";
+}
+
+function renderOverrides() {
+  const lab = Object.fromEntries(S.limit_labels.map((l) => [l.key, l]));
+  if (!S.overrides.length) { $("ovs").innerHTML = '<div class="empty">No overrides.</div>'; return; }
+  $("ovs").innerHTML = "<table><thead><tr><th>Who</th><th>Limit</th><th>Value</th><th>Ends</th><th>Reason</th><th></th></tr></thead><tbody>" +
+    S.overrides.map((o) => "<tr><td>" + esc(o.owner_name || "#" + o.owner_id) + ' <span class="sub">' + esc(o.owner_type) + "</span></td><td>" + esc((lab[o.key] || {}).label || o.key) +
+      "</td><td>" + limitText(o.value, (lab[o.key] || {}).unit || "") + "</td><td>" + (o.expires_at ? esc(o.expires_at.slice(0, 10)) : '<span class="sub">until removed</span>') +
+      "</td><td>" + esc(o.reason) + '</td><td><button class="btn small danger" type="button" data-unov="' + o.id + '">Remove</button></td></tr>').join("") + "</tbody></table>";
+}
+
+function renderAudit() {
+  if (!S.audit.length) { $("audit-list").innerHTML = '<div class="empty">No changes yet.</div>'; return; }
+  const fmt = (o) => o == null ? "" : JSON.stringify(o);
+  $("audit-list").innerHTML = "<table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Change</th></tr></thead><tbody>" +
+    S.audit.map((a) => '<tr><td class="sub">' + esc(new Date(a.at).toLocaleString("en-IN")) + "</td><td>" + esc(a.actor) + "</td><td>" + esc(a.action) + ' <span class="mono">' + esc(a.target) + '</span></td><td class="audit-change">' +
+      esc(fmt(a.before)) + (a.before != null || a.after != null ? " → " : "") + esc(fmt(a.after)) + "</td></tr>").join("") + "</tbody></table>";
+}
+
+function render() {
+  $("cache-s").textContent = S.cache_seconds;
+  const pill = $("enforce-pill"), note = $("enforce-note");
+  if (S.enforced) {
+    pill.className = "pill ok"; pill.textContent = "Limits enforced";
+    note.hidden = true;
+  } else {
+    pill.className = "pill warn"; pill.textContent = "Limits shown, not enforced";
+    note.hidden = false;
+    note.innerHTML = "Plan limits are <b>shown</b> to people (app and pricing page) but <b>not enforced</b>: everyone still has the flat daily AI limit. Set <span class=\"mono\">BILLING_ENFORCE=true</span> in .env once people are on the right plans.";
+  }
+  renderPlans(); renderSubs(); renderOverrides(); renderAudit();
+}
+
+const KIND = { stt_seconds: "Transcription", live_seconds: "Live Listen", call_minutes: "Calls", llm_tokens: "AI models" };
+const rs = (n) => "₹" + Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const qty = (k, q) => k === "llm_tokens" ? Number(q).toLocaleString("en-IN") + " tokens" : k === "call_minutes" ? q + " min" : q + " h";
+
+function renderUsage(U) {
+  $("usage-hint").textContent = "Since " + new Date(U.since).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) +
+    ". Costs are estimates at list prices; revenue is each person's plan price without GST." +
+    (U.meter_dropped ? " " + U.meter_dropped + " usage rows dropped since restart (database was unreachable)." : "");
+  $("usage-kpis").innerHTML = [
+    [rs(U.total_cost), "total cost so far"],
+    [U.people_with_usage, "people who used something"],
+    [U.people_with_usage ? rs((U.total_cost - U.unattributed_cost) / U.people_with_usage) : "—", "average cost per person"],
+    [rs(U.unattributed_cost), "background jobs (no person)"],
+  ].map(([v, l]) => '<div class="kpi"><div class="v">' + esc(v) + '</div><div class="l">' + esc(l) + "</div></div>").join("");
+
+  $("usage-plans").innerHTML = U.by_plan.length ? "<table><thead><tr><th>Plan</th><th>People</th><th>Avg cost</th><th>Avg revenue</th><th>Margin</th></tr></thead><tbody>" +
+    U.by_plan.map((p) => {
+      const m = p.margin_pct, cls = m == null ? "" : m < 0 ? "margin-bad" : m < 40 ? "margin-warn" : "margin-ok";
+      return "<tr><td>" + esc(p.name) + "</td><td>" + p.people + "</td><td>" + rs(p.avg_cost) + "</td><td>" + (p.avg_revenue ? rs(p.avg_revenue) : '<span class="sub">free</span>') +
+        '</td><td class="' + cls + '">' + (m == null ? "—" : m + "%") + "</td></tr>";
+    }).join("") + "</tbody></table>" : '<div class="empty">No usage recorded yet this month.</div>';
+
+  $("usage-services").innerHTML = U.by_service.length ? "<table><thead><tr><th>Service</th><th>Provider</th><th>Used</th><th>Cost</th></tr></thead><tbody>" +
+    U.by_service.map((x) => "<tr><td>" + esc(KIND[x.kind] || x.kind) + "</td><td>" + esc(x.provider || "") + "</td><td>" + esc(qty(x.kind, x.qty)) + "</td><td>" + rs(x.cost) + "</td></tr>").join("") +
+    "</tbody></table>" : '<div class="empty">Nothing metered yet.</div>';
+
+  $("usage-top").innerHTML = U.top_users.length ? "<table><thead><tr><th>Person</th><th>Plan</th><th>Cost</th><th>Transcription</th><th>Live Listen</th><th>AI</th><th>Calls</th></tr></thead><tbody>" +
+    U.top_users.map((u) => {
+      const k = (n) => u.by_kind[n] ? esc(qty(n, u.by_kind[n].qty)) + ' <span class="sub">' + rs(u.by_kind[n].cost) + "</span>" : '<span class="sub">—</span>';
+      return "<tr><td>" + esc(u.username || "#" + u.user_id) + "</td><td>" + esc(u.plan) + "</td><td><b>" + rs(u.cost) + "</b></td><td>" + k("stt_seconds") + "</td><td>" + k("live_seconds") + "</td><td>" + k("llm_tokens") + "</td><td>" + k("call_minutes") + "</td></tr>";
+    }).join("") + "</tbody></table>" : '<div class="empty">No one yet.</div>';
+
+  const P = U.unit_prices, line = (o, suffix) => Object.entries(o).map(([k, v]) => esc(k) + " " + rs(v) + suffix).join(" · ");
+  $("usage-prices").innerHTML = '<div class="empty" style="color:var(--text-soft)">At ₹' + P.usd_inr + " per $. Transcription: " + line(P.stt_per_hour, "/h") +
+    ". Live Listen: " + line(P.live_per_hour, "/h") + ". Calls: " + line(P.call_per_participant_minute, "/participant-min") +
+    ". AI (per million tokens in / out): " + Object.entries(P.llm_per_million).map(([p, t]) => esc(p) + " " + Object.entries(t).map(([m, v]) => (m === "*" ? "" : esc(m) + " ") + rs(v[0]) + " / " + rs(v[1])).join(", ")).join("; ") +
+    '. Edit in <span class="mono">billing/costs.py</span>.</div>';
+}
+
+async function load() {
+  try { S = await api("/admin/api/pricing"); render(); }
+  catch (e) { toast("Couldn't load: " + e.message); }
+  try { renderUsage(await api("/admin/api/pricing/usage")); }
+  catch (e) { $("usage-kpis").innerHTML = '<div class="err">Usage not loaded: ' + esc(e.message) + "</div>"; }
+}
+
+const planBy = (code) => S.plans.find((p) => p.code === code);
+
+// ---- limit dialog
+let limCtx = null;
+document.addEventListener("click", (ev) => {
+  const lb = ev.target.closest("[data-limit]");
+  if (lb) {
+    const [code, key] = lb.dataset.limit.split("|"), p = planBy(code), l = S.limit_labels.find((x) => x.key === key);
+    const c = (S.counts || {})[code] || {};
+    limCtx = { code, key };
+    $("lim-title").textContent = p.name + ": " + l.label;
+    const who = code === "free" ? "everyone without a paid plan (" + (c.users || 0) + " people)" : (c.users || 0) + " people and " + (c.orgs || 0) + " orgs on " + p.name;
+    $("lim-explain").textContent = "Now: " + (p.limits[key] === undefined ? "not part of this plan" : p.limits[key] === -1 ? "unlimited" : p.limits[key] + " " + l.unit) + ". Changes this for " + who + " within " + S.cache_seconds + " seconds. Overrides still win.";
+    $("lim-value").value = p.limits[key] ?? ""; $("lim-err").textContent = "";
+    $("dlg-limit").showModal(); $("lim-value").focus();
+    return;
+  }
+  const pb = ev.target.closest("[data-price]");
+  if (pb) {
+    const p = planBy(pb.dataset.price), pr = p.price || {}, c = (S.counts || {})[p.code] || {};
+    $("price-title").textContent = "New price for " + p.name;
+    $("price-explain").textContent = "Now v" + pr.version + ": " + inr(pr.month) + "/mo. New subscribers get the new price. The " + ((c.users || 0) + (c.orgs || 0)) + " existing subscriptions keep paying v" + pr.version + " until moved.";
+    $("price-month").value = pr.month ?? ""; $("price-year").value = pr.year ?? ""; $("price-gst").checked = !!pr.gst_inclusive; $("price-note").value = ""; $("price-err").textContent = "";
+    $("price-save").dataset.code = p.code; $("dlg-price").showModal();
+    return;
+  }
+  const eb = ev.target.closest("[data-plan]");
+  if (eb) {
+    const p = planBy(eb.dataset.plan);
+    $("plan-title").textContent = "Edit " + p.name; $("plan-name").value = p.name; $("plan-tag").value = p.tagline; $("plan-active").checked = p.active;
+    $("plan-active").disabled = p.code === "free"; $("plan-err").textContent = ""; $("plan-save").dataset.code = p.code; $("dlg-plan").showModal();
+    return;
+  }
+  const cb = ev.target.closest("[data-cancel]");
+  if (cb) {
+    if (!confirm("Move " + cb.dataset.who + " to Free? Their data is kept.")) return;
+    api("/admin/api/pricing/subscriptions/" + cb.dataset.cancel + "/cancel", "POST", {}).then(() => { toast("Moved to Free"); load(); }).catch((e) => toast(e.message));
+    return;
+  }
+  const ob = ev.target.closest("[data-unov]");
+  if (ob) {
+    if (!confirm("Remove this override?")) return;
+    api("/admin/api/pricing/overrides/" + ob.dataset.unov, "DELETE").then(() => { toast("Override removed"); load(); }).catch((e) => toast(e.message));
+  }
+});
+
+async function save(btn, errEl, path, body, msg, dlg) {
+  btn.disabled = true; errEl.textContent = "";
+  try { await api(path, "POST", body); dlg.close(); toast(msg); await load(); }
+  catch (e) { errEl.textContent = e.message; }
+  finally { btn.disabled = false; }
+}
+
+$("lim-save").onclick = () => {
+  const v = $("lim-value").value.trim();
+  save($("lim-save"), $("lim-err"), "/admin/api/pricing/plans/" + limCtx.code + "/limits", { key: limCtx.key, value: v === "" ? null : Number(v) }, "Limit saved", $("dlg-limit"));
+};
+$("price-save").onclick = () => {
+  const code = $("price-save").dataset.code;
+  if (!confirm("Publish this as the price for new " + planBy(code).name + " subscribers?")) return;
+  save($("price-save"), $("price-err"), "/admin/api/pricing/plans/" + code + "/price",
+    { month: $("price-month").value, year: $("price-year").value, gst_inclusive: $("price-gst").checked, note: $("price-note").value }, "New price published", $("dlg-price"));
+};
+$("plan-save").onclick = () => {
+  const code = $("plan-save").dataset.code;
+  save($("plan-save"), $("plan-err"), "/admin/api/pricing/plans/" + code, { name: $("plan-name").value, tagline: $("plan-tag").value, active: $("plan-active").checked }, "Plan saved", $("dlg-plan"));
+};
+
+// ---- owner search (grant + override)
+function ownerSearch(input, results, onPick) {
+  let t = null, picked = null;
+  input.addEventListener("input", () => {
+    clearTimeout(t); picked = null; onPick(null);
+    t = setTimeout(async () => {
+      const q = input.value.trim();
+      if (q.length < 2) { results.innerHTML = ""; return; }
+      try {
+        const { owners } = await api("/admin/api/pricing/owners?q=" + encodeURIComponent(q));
+        results.innerHTML = owners.length ? owners.map((o, i) => '<button type="button" data-i="' + i + '">' + esc(o.name) + ' <span class="sub">' + esc(o.owner_type) + " · " + esc(o.detail || "") + "</span></button>").join("") : '<div class="sub">No match</div>';
+        results.querySelectorAll("button").forEach((b) => b.onclick = () => {
+          results.querySelectorAll("button").forEach((x) => x.classList.remove("picked")); b.classList.add("picked");
+          picked = owners[+b.dataset.i]; onPick(picked);
+        });
+      } catch (e) { results.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
+    }, 250);
+  });
+}
+let grantOwner = null, ovOwner = null;
+ownerSearch($("grant-q"), $("grant-results"), (o) => {
+  grantOwner = o;
+  const sel = $("grant-plan");
+  sel.innerHTML = S.plans.filter((p) => p.code !== "free" && p.active && (!o || (o.owner_type === "org") === (p.audience === "b2b")))
+    .map((p) => '<option value="' + esc(p.code) + '">' + esc(p.name) + " — " + inr((p.price || {}).month) + "/mo</option>").join("");
+});
+ownerSearch($("ov-q"), $("ov-results"), (o) => { ovOwner = o; });
+
+$("grant-open").onclick = () => {
+  grantOwner = null; ["grant-q", "grant-days", "grant-seats", "grant-note"].forEach((id) => $(id).value = ""); $("grant-results").innerHTML = ""; $("grant-err").textContent = "";
+  $("grant-plan").innerHTML = S.plans.filter((p) => p.code !== "free" && p.active).map((p) => '<option value="' + esc(p.code) + '">' + esc(p.name) + "</option>").join("");
+  $("dlg-grant").showModal(); $("grant-q").focus();
+};
+$("grant-save").onclick = () => {
+  if (!grantOwner) { $("grant-err").textContent = "Pick a person or organisation from the list"; return; }
+  save($("grant-save"), $("grant-err"), "/admin/api/pricing/grant",
+    { owner_type: grantOwner.owner_type, owner_id: grantOwner.owner_id, plan: $("grant-plan").value, days: $("grant-days").value, seats: $("grant-seats").value, note: $("grant-note").value },
+    "Plan granted", $("dlg-grant"));
+};
+$("ov-open").onclick = () => {
+  ovOwner = null; ["ov-q", "ov-value", "ov-days", "ov-reason"].forEach((id) => $(id).value = ""); $("ov-results").innerHTML = ""; $("ov-err").textContent = "";
+  $("ov-key").innerHTML = S.limit_labels.map((l) => '<option value="' + esc(l.key) + '">' + esc(l.label) + "</option>").join("");
+  $("dlg-ov").showModal(); $("ov-q").focus();
+};
+$("ov-save").onclick = () => {
+  if (!ovOwner) { $("ov-err").textContent = "Pick a person or organisation from the list"; return; }
+  if ($("ov-value").value.trim() === "") { $("ov-err").textContent = "Enter a value"; return; }
+  save($("ov-save"), $("ov-err"), "/admin/api/pricing/overrides",
+    { owner_type: ovOwner.owner_type, owner_id: ovOwner.owner_id, key: $("ov-key").value, value: Number($("ov-value").value), days: $("ov-days").value, reason: $("ov-reason").value },
+    "Override added", $("dlg-ov"));
+};
+
+$("refresh").onclick = load;
+load();
+</script>
+</body>
+</html>

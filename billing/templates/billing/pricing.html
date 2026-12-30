@@ -1,0 +1,114 @@
+{% extends "legal/base.html" %}
+{% block title %}Pricing{% endblock %}
+{% block eyebrow %}Pricing{% endblock %}
+{% block main_class %} class="wide"{% endblock %}
+{% block style %}
+  main.wide { max-width: 1160px; }
+  .lede { color: var(--soft); font-size: 18px; max-width: 640px; margin: 0 0 8px; }
+  .group { margin-top: 40px; }
+  .group h2 { margin: 0 0 4px; }
+  .group .sub { color: var(--faint); font-size: 15px; margin: 0 0 18px; }
+  .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .plan { background: var(--panel); border: 1px solid var(--border); border-radius: 18px; padding: 22px 22px 20px;
+    display: flex; flex-direction: column; box-shadow: 0 1px 2px rgba(27, 29, 36, 0.04); }
+  .plan.featured { border: 2px solid var(--accent); }
+  .badge { align-self: flex-start; background: var(--accent-soft); color: var(--accent-ink); font-size: 12px; font-weight: 800;
+    letter-spacing: .06em; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; margin-bottom: 8px; }
+  .plan h3 { margin: 0; font-size: 21px; font-weight: 800; color: var(--text); }
+  .plan .tag { color: var(--soft); font-size: 15px; margin: 4px 0 14px; line-height: 1.45; min-height: 44px; }
+  .price { font-size: 34px; font-weight: 800; letter-spacing: -0.02em; color: var(--text); line-height: 1.1; }
+  .price small { font-size: 15px; font-weight: 600; color: var(--soft); letter-spacing: 0; }
+  .price-note { color: var(--faint); font-size: 14px; margin: 4px 0 16px; min-height: 21px; }
+  .plan ul { list-style: none; padding: 0; margin: 0 0 18px; flex: 1; }
+  .plan li { display: flex; gap: 8px; margin: 7px 0; font-size: 15px; line-height: 1.45; }
+  .plan li::before { content: "✓"; color: var(--accent); font-weight: 800; }
+  .plan li.off { color: var(--faint); }
+  .plan li.off::before { content: "–"; color: var(--faint); }
+  .plan .btn { width: 100%; }
+  .btn-outline { border: 1.5px solid var(--border); color: var(--text); background: var(--panel); }
+  .btn-outline:hover { background: var(--bg2); }
+  .fine { color: var(--faint); font-size: 14px; margin-top: 36px; }
+{% endblock %}
+
+{% macro limit_line(plan, key) -%}
+  {%- set v = plan.limits.get(key) -%}
+  {%- set unl = {'asks_per_day': 'Unlimited AI asks', 'record_hours_month': 'Unlimited recording',
+                 'live_hours_month': 'Unlimited live Listen', 'call_minutes_month': 'Unlimited calls',
+                 'pooled_hours_per_seat': 'Unlimited recording for the team'} -%}
+  {%- set none_ = {'asks_per_day': 'No AI asks', 'record_hours_month': 'No recording',
+                   'live_hours_month': 'No live Listen', 'call_minutes_month': 'No calls'} -%}
+  {%- if v is none -%}
+  {%- elif v == -1 and key in unl -%}<li>{{ unl[key] }}</li>
+  {%- elif v == 0 and key in none_ -%}<li class="off">{{ none_[key] }}</li>
+  {%- elif key == 'asks_per_day' -%}<li>{{ v }} AI asks a day</li>
+  {%- elif key == 'record_hours_month' -%}<li>{{ v }} hour{{ '' if v == 1 else 's' }} of recording a month</li>
+  {%- elif key == 'live_hours_month' -%}<li>{{ v }} hour{{ '' if v == 1 else 's' }} of live Listen a month</li>
+  {%- elif key == 'call_minutes_month' -%}<li>{{ v }} call minutes a month</li>
+  {%- elif key == 'pooled_hours_per_seat' -%}<li>{{ v }} recording hours per seat, shared by the team</li>
+  {%- elif key == 'min_seats' -%}<li>From {{ v }} seats</li>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro inr(n) -%}₹{{ "{:,}".format(n) if n is number else n }}{%- endmacro %}
+
+{% macro plan_card(p, featured=False) %}
+<article class="plan{% if featured %} featured{% endif %}">
+  {% if featured %}<span class="badge">Most popular</span>{% endif %}
+  <h3>{{ p.name }}</h3>
+  <p class="tag">{{ p.tagline }}</p>
+  {% set pr = p.price %}
+  {% if p.custom_quote %}
+    <div class="price">From {{ inr(pr.month) }}<small>{% if p.per_seat %} /seat{% endif %} /month</small></div>
+    <p class="price-note">Priced for your organisation</p>
+  {% elif pr.month == 0 %}
+    <div class="price">₹0</div>
+    <p class="price-note">Free forever</p>
+  {% else %}
+    <div class="price">{{ inr(pr.month) }}<small>{% if p.per_seat %} /seat{% endif %} /month</small></div>
+    <p class="price-note">
+      {% if pr.year %}or {{ inr(pr.year) }}{% if p.per_seat %} /seat{% endif %} a year{% if pr.year < pr.month * 12 %} (save {{ ((1 - pr.year / (pr.month * 12)) * 100)|round|int }}%){% endif %}{% endif %}
+      · {{ 'GST included' if pr.gst_inclusive else '+ GST' }}
+    </p>
+  {% endif %}
+  <ul>
+    {% for key in ['asks_per_day', 'record_hours_month', 'pooled_hours_per_seat', 'live_hours_month', 'call_minutes_month', 'min_seats'] %}
+      {{ limit_line(p, key) }}
+    {% endfor %}
+    <li>Throughline Pay, always free</li>
+  </ul>
+  {% if p.custom_quote %}
+    <a class="btn btn-outline" href="mailto:{{ info.contact_email or '' }}?subject=Throughline%20{{ p.name }}">Talk to us</a>
+  {% elif pr.month == 0 %}
+    <a class="btn btn-outline" href="/app?signup=1">Get started</a>
+  {% else %}
+    <a class="btn btn-primary" href="/app?signup=1&amp;plan={{ p.code }}">Choose {{ p.name }}</a>
+  {% endif %}
+</article>
+{% endmacro %}
+
+{% block content %}
+<h1>Simple plans. Pay stays free.</h1>
+<p class="lede">Start free. Upgrade when Throughline is remembering more of your day than you can.</p>
+
+{% if b2c %}
+<section class="group" aria-labelledby="personal">
+  <h2 id="personal">Personal</h2>
+  <p class="sub">For you: conversations, recordings, reminders and payments.</p>
+  <div class="plans">
+    {% for p in b2c %}{{ plan_card(p, featured=(p.code == 'plus')) }}{% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if b2b %}
+<section class="group" aria-labelledby="teams">
+  <h2 id="teams">Teams and companies</h2>
+  <p class="sub">Shared memory for meetings, commitments and clients. Billed per seat.</p>
+  <div class="plans">
+    {% for p in b2b %}{{ plan_card(p, featured=(p.code == 'team')) }}{% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<p class="fine">Prices in Indian rupees. Paying a year in advance costs less than paying monthly. You keep all your data if you move to a smaller plan.</p>
+{% endblock %}

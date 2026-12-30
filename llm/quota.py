@@ -10,7 +10,11 @@ the request goes through (a limit must never take the product down).
     quota.register(app, redis_client, authenticated_user_id)
 
 Env: LLM_DAILY_LIMIT (default 200 a day; 0 turns the limit off),
-     LLM_QUOTA_UTC_OFFSET_MINUTES (when the day resets; default 330 = midnight IST)."""
+     LLM_QUOTA_UTC_OFFSET_MINUTES (when the day resets; default 330 = midnight IST).
+
+When billing enforces plan limits it hands over a per-person limit with
+set_limit_resolver(); the person's plan then decides, and LLM_DAILY_LIMIT is
+only the fallback when the plan can't be read."""
 from __future__ import annotations
 
 import os
@@ -32,11 +36,34 @@ LIMITED = [re.compile(p) for p in (
 )]
 
 
+_resolver = None
+
+
+def set_limit_resolver(fn) -> None:
+    """fn(user_id) -> asks a day from the person's plan: -1 unlimited, None
+    unknown (falls back to LLM_DAILY_LIMIT). None as fn removes it."""
+    global _resolver
+    _resolver = fn
+
+
 def limit() -> int:
     try:
         return max(0, int(os.getenv("LLM_DAILY_LIMIT", "200")))
     except ValueError:
         return 200
+
+
+def cap_for(user_id):
+    """Asks a day for this person; None = no limit."""
+    if _resolver is not None and user_id is not None:
+        try:
+            v = _resolver(user_id)
+        except Exception as e:  # noqa: BLE001 -- plan unreadable: use the flat limit
+            print(f"[llm.quota] plan limit not read ({e!r})")
+            v = None
+        if v is not None:
+            return None if v < 0 else int(v)
+    return limit() or None
 
 
 def _day(now=None) -> str:
@@ -55,14 +82,16 @@ def limited_path(method: str, path: str) -> bool:
 
 def take(redis_client, user_id) -> tuple[bool, int]:
     """Counts one use. Returns (allowed, remaining today). Fails open."""
-    cap = limit()
-    if not cap or user_id is None:
+    if user_id is None:
         return True, -1
+    cap = cap_for(user_id)
     try:
         key = _key(user_id)
-        n = redis_client.incr(key)
+        n = redis_client.incr(key)  # counted even with no limit, so usage can be shown
         if n == 1:
             redis_client.expire(key, 2 * 24 * 3600)
+        if cap is None:
+            return True, -1
         return n <= cap, max(0, cap - n)
     except Exception as e:  # noqa: BLE001 -- Redis down: don't block anyone
         print(f"[llm.quota] not counted ({e!r})")
@@ -83,9 +112,10 @@ def register(app, redis_client, user_id_for_request) -> None:
     def _llm_daily_limit():
         if not limited_path(request.method, request.path):
             return None
-        allowed, remaining = take(redis_client, user_id_for_request())
+        uid = user_id_for_request()
+        allowed, remaining = take(redis_client, uid)
         if allowed:
             return None
-        cap = limit()
+        cap = cap_for(uid) or 0
         return jsonify({"error": f"You've used today's {cap} AI requests. The limit resets at midnight.",
-                        "limit": cap, "remaining": 0}), 429
+                        "limit": cap, "remaining": 0, "kind": "asks", "upgrade": "/pricing"}), 429

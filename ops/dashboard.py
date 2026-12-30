@@ -325,3 +325,7 @@ def admin_delete_custom_job(job_name):
         return jsonify({"ok": True})
     finally:
         ops_db.release_conn(conn)
+
+
+# The Pricing tab (/admin/pricing) adds its routes to this blueprint.
+from . import pricing as _pricing  # noqa: E402,F401

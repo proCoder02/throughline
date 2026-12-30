@@ -20,6 +20,28 @@ def create(cur, org_id, unit_id, title, source, created_by, participants, transc
 def process(conn, cur, meeting_id: int, call_llm, transcribe=None, audio=None, content_type=None) -> None:
     """Background job. Never raises; a failure is recorded on the meeting."""
     try:
+        cur.execute("SELECT created_by, org_id FROM corp.meetings WHERE id = %s", (meeting_id,))
+        owner = cur.fetchone() or {}
+    except Exception:  # noqa: BLE001 -- _process records the real failure
+        conn.rollback()
+        owner = {}
+    with _usage_for(owner.get("created_by"), owner.get("org_id")):
+        _process(conn, cur, meeting_id, call_llm, transcribe, audio, content_type)
+
+
+def _usage_for(user_id, org_id):
+    """Charges this job's transcription and AI use to the meeting's org in
+    the usage meter (billing/meter.py), when billing is installed."""
+    try:
+        from billing import meter
+        return meter.acting_as(user_id, org_id)
+    except Exception:  # noqa: BLE001
+        import contextlib
+        return contextlib.nullcontext()
+
+
+def _process(conn, cur, meeting_id, call_llm, transcribe, audio, content_type) -> None:
+    try:
         cur.execute("SELECT * FROM corp.meetings WHERE id = %s", (meeting_id,))
         m = cur.fetchone()
         text = m["transcript"]

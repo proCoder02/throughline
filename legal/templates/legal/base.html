@@ -89,7 +89,8 @@
 <header class="site-header">
   <div class="wrap nav-row">
     {{ logo() }}
-    <nav class="nav-links" aria-label="Legal">
+    <nav class="nav-links" aria-label="Site">
+      <a href="/pricing" {% if active == 'pricing' %}aria-current="page"{% endif %}>Pricing</a>
       <a href="/privacy" {% if active == 'privacy' %}aria-current="page"{% endif %}>Privacy</a>
       <a href="/terms" {% if active == 'terms' %}aria-current="page"{% endif %}>Terms</a>
       <a href="/account/delete" {% if active == 'delete' %}aria-current="page"{% endif %}>Delete account</a>
@@ -100,8 +101,8 @@
     </div>
   </div>
 </header>
-<main>
-<p class="eyebrow">Legal</p>
+<main{% block main_class %}{% endblock %}>
+<p class="eyebrow">{% block eyebrow %}Legal{% endblock %}</p>
 {% block content %}{% endblock %}
 </main>
 <footer class="site-footer">
@@ -109,6 +110,7 @@
     {{ logo() }}
     <nav class="footer-links" aria-label="Footer">
       <a href="/">Home</a>
+      <a href="/pricing">Pricing</a>
       <a href="/privacy">Privacy</a>
       <a href="/terms">Terms</a>
       <a href="/account/delete">Delete account</a>
