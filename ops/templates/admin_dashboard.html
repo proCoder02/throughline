@@ -358,6 +358,7 @@
       <a href="#delivery" data-nav="delivery">Email &amp; push <span class="count" id="nav-count-delivery"></span></a>
       <a href="#pipelines" data-nav="pipelines">EI &amp; digest <span class="count" id="nav-count-pipelines"></span></a>
       <a href="#infra" data-nav="infra">Database &amp; compute <span class="count" id="nav-count-infra"></span></a>
+      <a href="#pricing" data-nav="pricing">Pricing &amp; usage</a>
       <a href="#activity" data-nav="activity">Activity</a>
       <div class="nav-label">Business</div>
       <a href="/admin/pricing">Pricing &amp; plans</a>
@@ -486,6 +487,16 @@
             <tbody id="db-body"></tbody>
           </table>
         </div>
+      </section>
+
+      <section class="block" id="pricing" aria-labelledby="h-pricing">
+        <div class="block-head">
+          <h2 id="h-pricing">Pricing &amp; usage</h2>
+          <span class="sub" id="pricing-sub">Plans, who pays, and what usage cost this month</span>
+          <div class="tools"><a class="btn small" href="/admin/pricing">Open pricing &amp; plans →</a></div>
+        </div>
+        <div class="kpis" id="pricing-kpis"></div>
+        <div class="panel" id="pricing-plans" style="margin-top:10px;"></div>
       </section>
 
       <section class="block" id="activity" aria-labelledby="h-activity">
@@ -1138,6 +1149,7 @@ async function refresh() {
     state.lastOkAt = Date.now(); state.lastTryFailed = false;
     document.getElementById("fetch-banner").classList.remove("show");
     renderAll();
+    loadPricing();
   } catch (e) {
     state.lastTryFailed = true;
     const b = document.getElementById("fetch-banner");
@@ -1150,6 +1162,38 @@ async function refresh() {
     renderFreshness();
   }
 }
+/* ---------- pricing & usage (ops/pricing.py) ---------- */
+async function loadPricing() {
+  const k = document.getElementById("pricing-kpis"), t = document.getElementById("pricing-plans");
+  const rs = (n) => n == null ? "—" : "₹" + Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+  const e = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  try {
+    const res = await fetch("/admin/api/pricing/summary", { credentials: "same-origin", headers: { Accept: "application/json" } });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const d = await res.json();
+    const worst = d.by_plan.filter((p) => p.margin_pct != null).sort((a, b) => a.margin_pct - b.margin_pct)[0];
+    const kp = [
+      { l: "Paying", v: d.paid_people + (d.paid_orgs ? ` <small>+ ${d.paid_orgs} orgs</small>` : ""), sev: "" },
+      { l: "On Free", v: d.free_people, sev: "" },
+      { l: "Usage cost this month", v: rs(d.month_cost), sev: "" },
+      { l: "Avg cost per active person", v: rs(d.avg_cost), sev: "" },
+      { l: "Lowest plan margin", v: worst ? `${worst.margin_pct}% <small>${e(worst.name)}</small>` : "—", sev: worst && worst.margin_pct < 0 ? "crit" : worst && worst.margin_pct < 40 ? "warn" : "" },
+      { l: "Plan limits", v: d.enforced ? "Enforced" : "Shown only", sev: d.enforced ? "" : "warn" },
+    ];
+    k.innerHTML = kp.map((x) => `<div class="panel kpi ${x.sev}"><div class="kpi-label">${e(x.l)}</div><div class="kpi-value">${x.v}</div></div>`).join("");
+    document.getElementById("pricing-sub").textContent = d.top_service
+      ? `Biggest cost this month: ${({stt_seconds: "transcription", live_seconds: "live Listen", call_minutes: "calls", llm_tokens: "AI models"})[d.top_service.kind] || d.top_service.kind} (${d.top_service.provider}) ${rs(d.top_service.cost)}` +
+        (d.meter_dropped ? ` · ${d.meter_dropped} usage rows dropped since restart` : "")
+      : "No usage recorded yet this month";
+    t.innerHTML = d.by_plan.length
+      ? `<table class="tbl"><thead><tr><th>Plan</th><th>Active people</th><th>Avg cost</th><th>Avg revenue</th><th>Margin</th></tr></thead><tbody>` +
+        d.by_plan.map((p) => `<tr><td>${e(p.name)}</td><td>${p.people}</td><td>${rs(p.avg_cost)}</td><td>${p.avg_revenue ? rs(p.avg_revenue) : "free"}</td><td style="font-weight:700;color:var(${p.margin_pct == null ? "--text-faint" : p.margin_pct < 0 ? "--crit" : p.margin_pct < 40 ? "--warn" : "--ok"})">${p.margin_pct == null ? "—" : p.margin_pct + "%"}</td></tr>`).join("") + "</tbody></table>"
+      : `<div style="padding:14px;color:var(--text-faint)">Nothing metered yet. Costs appear here as people record, Listen, call and ask.</div>`;
+  } catch (err) {
+    k.innerHTML = `<div class="panel kpi warn"><div class="kpi-label">Pricing</div><div class="kpi-value"><small>Couldn't load (${e(err.message)})</small></div></div>`;
+  }
+}
+
 function schedule() {
   clearInterval(state.timer);
   if (!state.paused) state.timer = setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);

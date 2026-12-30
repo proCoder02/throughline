@@ -129,6 +129,14 @@ acts = [a["action"] for a in admin.get("/admin/api/pricing").get_json()["audit"]
 check("every change audited", {"grant", "limit", "price", "override", "override_removed", "plan", "cancel"} <= set(acts), acts)
 check("audit records who", all(a["actor"] == "opsadmin" for a in admin.get("/admin/api/pricing").get_json()["audit"][:5]))
 
+# ---- main ops dashboard: Pricing & usage card
+sm = admin.get("/admin/api/pricing/summary")
+smd = sm.get_json() or {}
+check("ops dashboard pricing summary", sm.status_code == 200 and {"paid_people", "free_people", "month_cost", "by_plan", "enforced"} <= set(smd), smd)
+check("summary needs admin", app.app.test_client().get("/admin/api/pricing/summary").status_code in (302, 401))
+dash = admin.get("/admin").get_data(as_text=True)
+check("ops dashboard has the Pricing & usage section", 'id="pricing"' in dash and "/admin/api/pricing/summary" in dash)
+
 # ---- owner search
 f = admin.get(f"/admin/api/pricing/owners?q={uname}").get_json()["owners"]
 check("find a person to grant to", any(x["owner_id"] == uid for x in f), f)

@@ -81,6 +81,29 @@ def admin_pricing_usage():
     return _with_cursor(read)
 
 
+@admin_bp.route("/admin/api/pricing/summary")
+@admin_required
+def admin_pricing_summary():
+    """The Pricing card on the main ops dashboard: who pays, what usage cost
+    this month, margin per plan. The full view is /admin/pricing."""
+    meter.flush()
+    def read(cur, conn):
+        counts = catalog.subscriber_counts(cur)
+        r = usage.report(cur)
+        paid_people = sum(c["users"] for code, c in counts.items() if code != "free")
+        paid_orgs = sum(c["orgs"] for c in counts.values())
+        return jsonify({
+            "enforced": entitlements.enforcing(),
+            "free_people": counts.get("free", {}).get("users", 0),
+            "paid_people": paid_people, "paid_orgs": paid_orgs,
+            "month_cost": r["total_cost"], "people_with_usage": r["people_with_usage"],
+            "avg_cost": round((r["total_cost"] - r["unattributed_cost"]) / r["people_with_usage"], 2) if r["people_with_usage"] else None,
+            "by_plan": r["by_plan"], "top_service": r["by_service"][0] if r["by_service"] else None,
+            "meter_dropped": meter.dropped,
+        })
+    return _with_cursor(read)
+
+
 @admin_bp.route("/admin/api/pricing/owners")
 @admin_required
 def admin_pricing_owners():
