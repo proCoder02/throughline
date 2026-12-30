@@ -82,6 +82,15 @@ q("INSERT INTO emotional_intelligence.weekly_digests (user_id, content) VALUES (
 q("INSERT INTO nudges.user_settings (user_id) VALUES (%s) ON CONFLICT DO NOTHING", (vid,))
 q("INSERT INTO nudges.sent_log (user_id, nudge_type, reference_id) VALUES (%s, 't', 'r')", (vid,))
 q("INSERT INTO ops.fcm_sends (user_id, status) VALUES (%s, 'sent')", (vid,))
+# billing: no foreign keys, so deletion must clear these by hand
+from billing import meter as billing_meter
+pv = q("SELECT id FROM billing.plan_versions WHERE status = 'current' ORDER BY id LIMIT 1")[0]["id"]
+q("INSERT INTO billing.usage_events (user_id, kind, qty) VALUES (%s, 'llm_tokens', 10)", (vid,))
+q("INSERT INTO billing.subscriptions (owner_type, owner_id, plan_version_id, status, provider) VALUES ('user', %s, %s, 'active', 'manual')", (vid, pv))
+q("INSERT INTO billing.overrides (owner_type, owner_id, key, value) VALUES ('user', %s, 'asks_per_day', 99)", (vid,))
+# same id as an org: an org-owned plan must survive a user's deletion
+org_sub = q("INSERT INTO billing.subscriptions (owner_type, owner_id, plan_version_id, status, provider) VALUES ('org', %s, %s, 'cancelled', 'manual') RETURNING id", (vid, pv))[0]["id"]
+billing_meter.record("stt_seconds", 5, user_id=vid)  # still in memory, not yet written
 victim.post("/consents", json={"kind": "recording_notice"})
 app.redis_client.set(f"user:{vid}:global_chat", "x"); app.redis_client.set(f"user:{vid}:conversations", "x")
 app.redis_client.rpush(f"pending_events:{vid}", "e"); app.redis_client.set(f"user:{oid}:global_chat", "keep")
@@ -122,7 +131,8 @@ JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name=tc.co
 WHERE tc.constraint_type='FOREIGN KEY' AND ccu.table_name='users' AND ccu.table_schema='public'""")
 refs = [(r["t"], r["c"]) for r in cur.fetchall()] + [
     ("emotional_intelligence.app_user_subject_links", "user_id"), ("emotional_intelligence.weekly_digests", "user_id"),
-    ("nudges.user_settings", "user_id"), ("nudges.sent_log", "user_id"), ("ops.fcm_sends", "user_id")]
+    ("nudges.user_settings", "user_id"), ("nudges.sent_log", "user_id"), ("ops.fcm_sends", "user_id"),
+    ("billing.usage_events", "user_id")]
 left = []
 for t, c in refs:
     cur.execute(f"SELECT count(*) AS n FROM {t} WHERE {c} = %s", (vid,))
@@ -131,6 +141,14 @@ for t, c in refs:
         left.append((t, c, n))
 conn.commit()
 check("no row anywhere still points at the deleted user", not left and q("SELECT 1 FROM users WHERE id=%s", (vid,)) == [], left)
+check("user's billing plan and overrides gone",
+      q("SELECT 1 FROM billing.subscriptions WHERE owner_type='user' AND owner_id=%s", (vid,)) == []
+      and q("SELECT 1 FROM billing.overrides WHERE owner_type='user' AND owner_id=%s", (vid,)) == [])
+billing_meter.flush()
+check("usage still in memory at delete time doesn't come back afterwards",
+      q("SELECT 1 FROM billing.usage_events WHERE user_id=%s", (vid,)) == [])
+check("an org's plan with the same id is kept", q("SELECT 1 FROM billing.subscriptions WHERE id=%s", (org_sub,)) != [])
+q("DELETE FROM billing.subscriptions WHERE id=%s", (org_sub,))
 check("user's own EI subject (and its facts) gone", q("SELECT 1 FROM emotional_intelligence.subjects WHERE id=%s", (sub_own,)) == []
       and q("SELECT 1 FROM emotional_intelligence.facts WHERE subject_id=%s", (sub_own,)) == [])
 check("other users' EI subject untouched", q("SELECT 1 FROM emotional_intelligence.subjects WHERE id=%s", (sub_shared,)) != [])

@@ -119,8 +119,9 @@ def _run(cur, sql, args=()):
     cur.execute("SAVEPOINT del_step")
     try:
         cur.execute(sql, args)
+        n = cur.rowcount  # read before RELEASE, which resets it to -1
         cur.execute("RELEASE SAVEPOINT del_step")
-        return cur.rowcount
+        return n
     except Exception as e:
         cur.execute("ROLLBACK TO SAVEPOINT del_step")
         if getattr(e, "pgcode", None) in ("42P01", "3F000"):  # undefined table / schema
@@ -131,7 +132,7 @@ def _run(cur, sql, args=()):
 def delete_account_data(cur, conn, user_id: int) -> dict:
     """Removes every database row belonging to the user, in one
     transaction. Almost everything hangs off users(id) ON DELETE CASCADE;
-    the rest (EI subject data, nudges, push-send log) has no foreign key and
+    the rest (EI subject data, nudges, push-send log, billing) has no foreign key and
     is removed explicitly first. Files and Redis are handled by the caller
     after this commits."""
     counts = {}
@@ -161,6 +162,17 @@ def delete_account_data(cur, conn, user_id: int) -> dict:
     counts["nudges_sent"] = _run(cur, "DELETE FROM nudges.sent_log WHERE user_id = %s", (user_id,))
     counts["nudges_settings"] = _run(cur, "DELETE FROM nudges.user_settings WHERE user_id = %s", (user_id,))
     counts["push_log"] = _run(cur, "DELETE FROM ops.fcm_sends WHERE user_id = %s", (user_id,))
+    # Billing has no foreign keys (an owner can be a user or an org). Write
+    # out the usage meter's in-memory buffer first so a pending row for this
+    # user can't land after the delete. Org-owned rows stay with the org.
+    try:
+        from billing import meter as _billing_meter
+        _billing_meter.flush()
+    except Exception as e:
+        print(f"[legal] usage meter flush before delete failed: {e!r}", flush=True)
+    counts["billing_usage"] = _run(cur, "DELETE FROM billing.usage_events WHERE user_id = %s", (user_id,))
+    counts["billing_overrides"] = _run(cur, "DELETE FROM billing.overrides WHERE owner_type = 'user' AND owner_id = %s", (user_id,))
+    counts["billing_subscriptions"] = _run(cur, "DELETE FROM billing.subscriptions WHERE owner_type = 'user' AND owner_id = %s", (user_id,))
     cur.execute("DELETE FROM users WHERE id = %s", (user_id,))
     counts["users"] = cur.rowcount
     conn.commit()
